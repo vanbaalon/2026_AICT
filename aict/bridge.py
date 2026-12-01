@@ -259,6 +259,10 @@ class Bridge:
                  f"agents: {A.agents() or 'none invited yet (aict invite)'}")
         if self.bus:
             self.bus.announce_roster(force=True)
+        try:
+            self.resend_cards()
+        except TelegramError:
+            pass
         while True:
             try:
                 for u in self.bot.updates(offset=self.offset, timeout=0 if once else self.cfg["poll_seconds"]):
@@ -529,8 +533,25 @@ class Bridge:
             m = self.bot.send(self.owner, f"Approve #{pid}?\n\n{preview}"[:3900], buttons=buttons)
             A.set_tg_msg(pid, m["message_id"])
         except TelegramError as e:
-            self.log(f"cannot DM the owner ({e}); open a private chat with the bot and press Start. "
-                     f"Meanwhile approve in a terminal: `aict approve {pid}`")
+            self.log(f"cannot DM the owner ({e}). Open a private chat with @{self.me['username']} in Telegram and press "
+                     f"Start: waiting requests are then sent there. (Or in a terminal: aict approve {pid})")
+
+    def resend_cards(self):
+        """Approval cards that never reached the owner (Telegram refuses DMs until the owner pressed Start): send now."""
+        n = 0
+        for it in A.items():
+            if it.get("tg_msg"):
+                continue
+            p = it["payload"]
+            if it["direction"] == "out":
+                preview = p.get("text", "")
+            elif it["direction"] == "bus":
+                preview = f"{p.get('sender')}@{p.get('slug')} → your agents\n\n{p.get('subject')}\n{(p.get('body') or '')[:1500]}"
+            else:
+                preview = f"Telegram → your agents ({p.get('to')}), from {p.get('label')}:\n{p.get('text')}"
+            self.ask_owner(it["id"], preview, trust=(p.get("label"), p.get("uid")) if it["direction"] == "in" else None)
+            n += 1
+        return n
 
     def deliver_approved(self):
         for it in A.items("approved"):
@@ -622,6 +643,12 @@ class Bridge:
         is_owner = sender == self.owner
         mine = bool(target) or is_owner                    # unaddressed digests: only your own bot answers you
         reply = lambda text: self.bot.send(where, text[:4000], reply_to=m["message_id"], thread=thread)
+        if private and is_owner and cmd in ("/start", "/pending"):
+            n = self.resend_cards()
+            if cmd == "/start" or not n:
+                reply(f"Approval requests will arrive here.{f' Sent {n} waiting.' if n else ' Nothing is waiting.'} "
+                      "/settings shows your switches.")
+            return
         if private and is_owner and cmd in ("/settings", "/inbound", "/mode"):
             if cmd == "/inbound" and arg in ("auto", "confirm"):
                 self.apply_setting(f"inbound:{arg}")

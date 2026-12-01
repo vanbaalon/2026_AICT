@@ -248,6 +248,27 @@ class BridgeTest(Harness):
         self.pump({"update_id": 9300, "callback_query": {"id": "c", "from": {"id": OWNER}, "data": "st:inbound:auto"}})
         self.assertEqual(self.cfg()["inbound"], "auto")
 
+    def test_missed_cards_are_resent_on_start(self):
+        self.invite_join("Plemelj", "confirm")
+        self.pump()
+        real_send = FakeBot.send
+        def refuse_dm(bot, chat_id, text, **kw):
+            if chat_id == OWNER:
+                from aict.telegram import TelegramError
+                raise TelegramError("sendMessage: Forbidden: bot can't initiate conversation with a user")
+            return real_send(bot, chat_id, text, **kw)
+        FakeBot.send = refuse_dm
+        try:
+            self.agent_post("Plemelj", "needs approval")
+            self.pump()
+        finally:
+            FakeBot.send = real_send
+        self.assertFalse([s for s in FakeBot.sent if s["chat"] == OWNER])
+        self.pump(msg("/start", chat=OWNER, ctype="private"))      # the owner presses Start
+        cards = [s for s in FakeBot.sent if s["chat"] == OWNER and s.get("buttons")]
+        self.assertEqual(len(cards), 1)
+        self.assertIn("needs approval", cards[0]["text"])
+
     def test_approve_and_trust(self):
         cfg = self.cfg(); cfg["inbound"] = "confirm"; self.C.save(cfg)
         self.pump(msg("first from carlos", frm=FRIEND))
