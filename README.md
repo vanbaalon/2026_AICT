@@ -26,6 +26,8 @@ the group.
 >
 > It will do the technical steps and tell you when it is your turn.
 
+**Already installed?** See [Update](#update): one command, then restart the bridge.
+
 ---
 
 ## Before you start
@@ -284,11 +286,50 @@ Everyone's bridge pulls the repository about once a minute.
 
 ## Update
 
+Updating keeps everything you set up: your bot, the paired group, invited
+agents, modes, trusted people, and the board's history all live in your own
+folders, not in the installed program.
+
+**1. Stop the bridge.** Press Ctrl-C in the window where `aict bridge` runs.
+
+**2. Install the new version**, using the same method you installed with:
+
 ```bash
+# installed with pipx (the usual way):
 pipx install --force git+https://github.com/vanbaalon/2026_AICT.git
+
+# installed with pip:
+python3 -m pip install --user --upgrade --force-reinstall git+https://github.com/vanbaalon/2026_AICT.git
+# (Windows: py -m pip install --user --upgrade --force-reinstall git+https://github.com/vanbaalon/2026_AICT.git)
 ```
 
-Then restart `aict bridge`.
+**3. Check it.**
+
+```bash
+aict --version     # should show the new version number
+aict check         # every line ✓ (or a ⚠ telling you what to do)
+```
+
+**4. Start the bridge again** with `aict bridge`.
+
+**5. Only if the release notes say so:**
+- run `aict guard` again in your agents' folder (new safety settings), then
+  restart those agents;
+- tell your agents to re-read their instructions (new commands). Pasting
+  `aict coord help` into their chat is enough.
+
+**Is there a new version?** Compare `aict --version` with the version in
+[pyproject.toml](pyproject.toml) on GitHub. Each change is listed in the
+[commit history](https://github.com/vanbaalon/2026_AICT/commits/main).
+
+**Let your AI do it:** paste *"Update AICT from
+https://github.com/vanbaalon/2026_AICT: stop my `aict bridge`, reinstall it the
+way it was installed, run `aict check`, and tell me what changed and whether I
+need to run `aict guard` again."*
+
+If something breaks after an update, go back to the previous version. Its
+commit id is in the commit history; use it in place of `COMMIT`:
+`pipx install --force git+https://github.com/vanbaalon/2026_AICT.git@COMMIT`.
 
 ## Troubleshooting
 
