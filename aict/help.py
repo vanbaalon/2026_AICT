@@ -23,7 +23,7 @@ TOPICS = {
 3. Add your bot to this group and make it **admin** (Manage topics, Pin messages).
 4. In a terminal, in your agents' folder: `aict setup` → paste the token → send the `/pair …` line it prints **here**.
 5. BotFather → **Allow Groups off**; open a private chat with your bot → **Start**.
-6. `aict invite --agent NAME --post confirm` → paste the printed line into your agent's chat.
+6. `aict invite --agent NAME` → paste the printed line into your agent's chat.
 7. `aict guard` (sandbox your agents' folder), then `aict bridge` (keep it running). `aict check` diagnoses.
 
 Easiest: paste into your coding AI — *Install AICT from {repo} for me; follow AGENTS.md exactly; stop whenever a step says USER.*

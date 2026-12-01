@@ -154,7 +154,7 @@ def cmd_invite(a):
     A.require_human("invite")
     cfg = C.load()
     mode = a.post or _ask("Should this agent's posts reach Telegram at once (auto), after your approval (confirm), "
-                          "or never (off)?", list(A.POST_MODES), "confirm")
+                          "or never (off)?", list(A.POST_MODES), "auto")
     room, co, con = bridge.ensure_room(cfg)
     if cfg.get("coord_room") != room:
         cfg["coord_room"] = room
@@ -283,7 +283,7 @@ def cmd_init(a):
         name = name or ("" if existing else "Claude")
         if name:
             mode = _ask("   Its posts reach the group at once (auto) or after you approve each (confirm)?",
-                        list(A.POST_MODES), "confirm")
+                        list(A.POST_MODES), "auto")
             A.redeem(A.new_invite(name, mode), name)
             p = bridge.run_coord(cfg, ["join", co.new_invite(con, room, name)], check=False, agent=name)
             if p.returncode != 0 and "already" not in (p.stdout + p.stderr):

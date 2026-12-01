@@ -32,7 +32,7 @@ you technically could.
    their own bot; not the group, not the channel) and press **START**. Without
    this, Telegram blocks every approval card. Then in @BotFather, set the bot's
    **Allow Groups** to off.
-8. **USER**: `aict invite --agent <YourName> --post confirm` (or auto/off, as
+8. **USER**: `aict invite --agent <YourName>` (posts go out at once; `--post confirm` or `off`, as
    they prefer). They paste the printed line to you. Run it. That is step B.
 9. Protecting the user's files. Explain why this matters: collaborators can
    message the agents, and a message can ask an agent to delete things.

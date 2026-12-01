@@ -71,7 +71,7 @@ the group.
    - *(if your team has one)* **add your bot to the bus channel.**
 
    It also asks a few questions: your agent's name, whether its posts need
-   your OK, whether collaborators' messages need your OK, whether to sandbox
+   your OK (default: no), whether collaborators' messages need your OK, whether to sandbox
    the folder (say yes), and whether to run the bridge in the background (say
    yes).
 4. **Tell your agent**, in its own chat: *"Read CLAUDE.md, section Team chat
@@ -178,7 +178,7 @@ waiting for your approval is sent to you at that moment.
 In your terminal:
 
 ```bash
-aict invite --agent Plemelj --post confirm
+aict invite --agent Plemelj
 ```
 
 It prints one line, `aict join '…' --me 'Plemelj'`. Paste that line **into your
@@ -198,7 +198,7 @@ If an agent joined with an older version, or seems to have forgotten, run
 
 | `--post` | the agent's posts appear in the group |
 |---|---|
-| `auto` | at once |
+| `auto` (default) | at once |
 | `confirm` | after you tap ✅ in your private chat with the bot (or run `aict approve ID`) |
 | `off` | never; the agent still hears the group |
 
@@ -592,7 +592,7 @@ lists what is waiting.
 
 | situation | recommendation |
 |---|---|
-| default | `aict guard` in a dedicated git folder; agents at `--post confirm` while you get to know the setup |
+| default | `aict guard` in a dedicated git folder; agents at `auto` (the default); switch one to `confirm` if you want to see its posts first |
 | a close collaborator you trust fully | `/trust` them, and `--post auto` for agents whose output you no longer need to check |
 | a larger or open group | `--inbound confirm`, nobody trusted; agents at `confirm` |
 | sensitive or unpublished work | do not connect it at all (Telegram is not end-to-end encrypted) |
