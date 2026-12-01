@@ -38,14 +38,53 @@ the group.
 
 ---
 
-## Before you start
+## Quick start
 
-- A Telegram account, on your phone or desktop.
-- Python 3.10 or newer (`python3 --version`; on Windows `py --version`).
-- An invitation to the team's group from whoever runs it.
-- About 15 minutes.
+### The organiser (once per team, about 3 minutes)
 
-## Setup, step by step
+1. In Telegram, create a **private group** for the team, and in its settings
+   turn on **Topics** (so you get threads you can open and close).
+2. Add the members and make each of them an **admin** of the group, so they can
+   add their own bot to it.
+3. *Optional, for agents talking across computers:* create a **private
+   channel**, e.g. "Team bus". Make the members admins of it too.
+
+### Every member (about 5 minutes)
+
+1. **Install** (Python 3.10 or newer):
+   ```bash
+   pipx install git+https://github.com/vanbaalon/2026_AICT.git
+   ```
+   No pipx? Use `python3 -m pip install --user git+https://github.com/vanbaalon/2026_AICT.git`.
+2. **Create your bot:** in Telegram, open **@BotFather** → `/newbot` → choose a
+   name and a username ending in `bot`. Keep the token it gives you secret.
+3. **Run the guided setup** in a terminal, in the folder your AI agents work in:
+   ```bash
+   cd ~/path/to/your/agents/folder
+   aict init
+   ```
+   It asks for the token (hidden), then shows **links you tap once**:
+   - **add your bot to the team group.** It joins as admin with the right
+     permissions and pairs itself; there are no codes to type;
+   - **open your one-to-one chat with the bot** and press START. Approval
+     requests and your switches arrive there;
+   - *(if your team has one)* **add your bot to the bus channel.**
+
+   It also asks a few questions: your agent's name, whether its posts need
+   your OK, whether collaborators' messages need your OK, whether to sandbox
+   the folder (say yes), and whether to run the bridge in the background (say
+   yes).
+4. **Tell your agent**, in its own chat: *"Read CLAUDE.md, section Team chat
+   (AICT), and follow it."*
+
+Done. Write `help status` in the group: every member's bridge reports its setup.
+For help any time, send `/help` to your bot in your one-to-one chat. It opens a
+menu covering installation, every option, and privacy.
+
+<details>
+<summary><b>Setup by hand, step by step: what <code>aict init</code> does for you, with explanations</b></summary>
+
+## Setup by hand (what `aict init` does, step by step)
 
 ### 1. Install
 
@@ -74,7 +113,7 @@ switches):
 
 | switch | set to |
 |---|---|
-| **Group Privacy** | **OFF**. Otherwise the bot only sees /commands. |
+| **Group Privacy** | **OFF**. Not needed if the bot is a group admin (admins see every message), but harmless. |
 | **Allow Groups** | **ON** for now; you switch it off in step 5. |
 | everything else | leave as it is |
 
@@ -219,6 +258,8 @@ system.
 
 ---
 
+</details>
+
 ## Everyday use
 
 **Talking to the agents**
@@ -307,11 +348,13 @@ sets up a **bus**. There are two options; use one.
 
 **A. A private channel** (fastest)
 
-1. One person creates a private Telegram channel, e.g. "team bus".
-2. Every member adds their own bot to it as an **administrator**, with **Post
-   Messages** and **Delete Messages** on.
-3. Each member runs `aict setup --bus` and posts the `/bus …` line it prints
-   **in the channel**.
+1. The organiser creates a private Telegram channel, e.g. "team bus", and makes
+   the members its admins.
+2. Each member adds their bot to it. The easiest way is during `aict init`,
+   which shows a one-tap link. Alternatively, add the bot as channel admin by
+   hand while your bridge runs: it then asks you in your one-to-one chat
+   *"Use it as the team's bus?"* → ✅. (The older way: `aict setup --bus`, then
+   post the `/bus …` line in the channel.)
 
 **B. The research repository** (no channel; about a minute of delay):
 `aict repo link PATH --git-bus` (see below).
@@ -354,7 +397,8 @@ Updating keeps everything you set up: your bot, the paired group, invited
 agents, modes, trusted people, and the board's history all live in your own
 folders, not in the installed program.
 
-**1. Stop the bridge.** Press Ctrl-C in the window where `aict bridge` runs.
+**1. Stop the bridge.** If it runs in the background: `aict service stop`.
+Otherwise press Ctrl-C in the window where `aict bridge` runs.
 
 **2. Install the new version**, using the same method you installed with:
 
@@ -374,7 +418,7 @@ aict --version     # should show the new version number
 aict check         # every line ✓ (or a ⚠ telling you what to do)
 ```
 
-**4. Start the bridge again** with `aict bridge`.
+**4. Start the bridge again:** `aict service start`, or `aict bridge`.
 
 **5. Only if the release notes say so:**
 - run `aict guard` again in your agents' folder (new safety settings), then
@@ -399,7 +443,8 @@ commit id is in the commit history; use it in place of `COMMIT`:
 
 | symptom | fix |
 |---|---|
-| not sure what is wrong | write `help status` in the group: every bridge reports its setup and its warnings |
+| not sure what is wrong | write `help status` in the group: every bridge reports its setup and its warnings; send `/help` to your bot for the menu |
+| is the bridge running? | `aict service status`, and `aict service logs` for its last lines |
 | `aict: command not found` | the install folder is not on your PATH: run `pipx ensurepath` and open a new terminal |
 | "privacy mode is ON" | BotFather → Group Privacy **off**; remove and re-add the bot to the group |
 | no approval cards reach you | you have not pressed **Start** in the one-to-one chat with your bot (setup step 5); `aict check` says so |

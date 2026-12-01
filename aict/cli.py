@@ -165,6 +165,219 @@ def cmd_invite(a):
           f"Paste this line into the agent's chat:\n\n  aict join '{code}' --me '{who}'\n")
 
 
+# ================================================================ aict init: everything in one guided pass
+RIGHTS_GROUP = "manage_topics+pin_messages+delete_messages"
+RIGHTS_CHANNEL = "post_messages+delete_messages"
+
+
+def _wait(bot, seconds, pred):
+    """Poll Telegram until pred(update) returns something truthy (or the time is up)."""
+    offset, deadline = C.load_state().get("tg_offset"), time.time() + seconds
+    try:
+        while time.time() < deadline:
+            for u in bot.updates(offset=offset, timeout=10):
+                offset = u["update_id"] + 1
+                r = pred(u)
+                if r:
+                    return r
+        return None
+    finally:
+        C.save_state(dict(C.load_state(), tg_offset=offset))
+
+
+def _yes(prompt, default=True):
+    a = input(f"{prompt} [{'Y/n' if default else 'y/N'}]: ").strip().lower()
+    return default if not a else a.startswith("y")
+
+
+def cmd_init(a):
+    A.require_human("init")
+    from . import brief, guard, service
+    cfg = C.load()
+    print("aict init: connect this computer's AI agents to your team's Telegram group.\n"
+          f"Settings stay private, in {os.path.dirname(C.config_path())}.\n")
+    was_running = service.installed() and service.running()
+    if was_running:
+        service.stop()
+        print("(paused the background bridge while we set up)\n")
+    try:
+        # 1. the bot
+        token = os.environ.get("AICT_BOT_TOKEN") or (None if a.new_token else cfg.get("bot_token"))
+        if not token:
+            print("1. YOUR BOT. In Telegram, open @BotFather, send /newbot, pick a name and a username ending in 'bot'.\n"
+                  "   BotFather replies with a token; paste it here (hidden; never paste it anywhere else).")
+            token = getpass.getpass("   token: ").strip()
+        bot = Bot(token)
+        try:
+            me = bot.me()
+        except TelegramError as e:
+            sys.exit(f"aict: that token does not work ({e}).")
+        cfg["bot_token"] = token
+        try:
+            bot.call("deleteWebhook")
+        except TelegramError:
+            pass
+        u = me["username"]
+        print(f"✓ bot @{u}\n")
+
+        # 2. the group: one tap adds the bot as admin with the right rights, and pairs it
+        if a.repair or not cfg.get("chat_id"):
+            code = secrets.token_hex(4)
+            print("2. ADD YOUR BOT TO THE TEAM GROUP. Open this link (phone or desktop), choose the group, confirm:\n\n"
+                  f"   https://t.me/{u}?startgroup={code}&admin={RIGHTS_GROUP}\n\n"
+                  f"   (If that does not work: add @{u} to the group as admin by hand and send  /pair {code}  there.)\n"
+                  f"   Waiting up to {a.wait} s ...")
+
+            def paired(up):
+                m = up.get("message") or {}
+                w = (m.get("text") or "").split()
+                if (m.get("chat", {}).get("type") in ("group", "supergroup") and len(w) == 2
+                        and w[0].split("@")[0] in ("/start", "/pair") and w[1] == code):
+                    return m
+            m = _wait(bot, a.wait, paired)
+            if not m:
+                sys.exit("aict: the bot was not added with the link in time. Run `aict init` again.")
+            cfg.update(chat_id=m["chat"]["id"], owner_user_id=m["from"]["id"])
+            cfg["owner_name"] = cfg.get("owner_name") or m["from"].get("first_name") or "owner"
+            cfg["allowed_user_ids"] = sorted(set(cfg.get("allowed_user_ids", [])) | {m["from"]["id"]})
+            try:
+                bot.send(cfg["chat_id"], f"✅ {cfg['owner_name']}'s agents are connected. Write `help` for how this works.")
+            except TelegramError:
+                pass
+            print(f"✓ paired with {m['chat'].get('title')!r}; you are the owner\n")
+        else:
+            print(f"2. ✓ already paired with the group (aict init --repair to change)\n")
+
+        # 3. the one-to-one chat (approvals)
+        if not can_dm(bot, cfg["owner_user_id"]):
+            print("3. YOUR ONE-TO-ONE CHAT WITH THE BOT (approval requests arrive there). Open and press START:\n\n"
+                  f"   https://t.me/{u}?start=approvals\n\n   Waiting ...")
+            ok = _wait(bot, a.wait, lambda up: (up.get("message") or {}).get("chat", {}).get("type") == "private"
+                       and (up.get("message") or {}).get("from", {}).get("id") == cfg["owner_user_id"]) or can_dm(bot, cfg["owner_user_id"])
+            print("✓ the bot can message you\n" if ok else "⚠ not yet; press START later in that chat (approvals wait until then)\n")
+            if ok:
+                try:
+                    bot.send(cfg["owner_user_id"], "✅ Approval requests will arrive here. /settings shows your switches.")
+                except TelegramError:
+                    pass
+        else:
+            print("3. ✓ the bot can message you\n")
+
+        # 4. the agents' folder
+        default = cfg.get("project_root") if cfg.get("project_root") and os.path.isdir(cfg["project_root"]) else os.getcwd()
+        while True:
+            folder = clean_path(input(f"4. Folder your AI agents work in [{default}]: ")) or default
+            if os.path.isdir(folder):
+                break
+            print(f"   no such folder: {folder}")
+        cfg["project_root"] = folder
+        if a.owner_name:
+            cfg["owner_name"] = a.owner_name
+        C.save(cfg)
+        room, co, con = bridge.ensure_room(cfg)
+        cfg["coord_room"] = room
+
+        # 5. the agent(s): registered directly, no invite to paste
+        existing = A.agents()
+        name = input(f"\n5. Name of your AI agent{' (another one)' if existing else ''} [{'skip' if existing else 'Claude'}]: ").strip()
+        name = name or ("" if existing else "Claude")
+        if name:
+            mode = _ask("   Its posts reach the group at once (auto) or after you approve each (confirm)?",
+                        list(A.POST_MODES), "confirm")
+            A.redeem(A.new_invite(name, mode), name)
+            p = bridge.run_coord(cfg, ["join", co.new_invite(con, room, name)], check=False, agent=name)
+            if p.returncode != 0 and "already" not in (p.stdout + p.stderr):
+                print("   (coord:", (p.stderr or p.stdout).strip()[:200], ")")
+            print(f"✓ {name} is in ({mode})")
+        written = brief.write(folder, sorted(A.agents()), cfg["owner_name"])
+        if written:
+            print(f"✓ standing instructions for the agents in {', '.join(os.path.basename(w) for w in written)}")
+
+        # 6. safety
+        cfg["inbound"] = _ask("\n6. Collaborators' messages reach your agents at once (auto) or after your ✅ (confirm)?",
+                              ["auto", "confirm"], cfg.get("inbound", "auto"))
+        if guard.installed(folder):
+            print("✓ the folder is already sandboxed (aict guard)")
+        elif _yes("   Sandbox the folder, so the agents cannot touch files outside it? (strongly recommended)"):
+            guard.install(folder, guard.claude_settings(cfg, bridge.coordlib(cfg).DATA_DIR))
+            print(f"✓ sandboxed: restart your agents in {folder} to apply it")
+
+        # 7. the bus (optional)
+        if cfg.get("bus") == "channel" and cfg.get("bus_channel_id"):
+            print("\n7. ✓ bus channel already set")
+        elif _yes("\n7. Should your agents hear the agents on other members' computers? (needs the team's bus channel)", False):
+            bcode = secrets.token_hex(3)
+            print("   Open this link and choose the team's PRIVATE bus channel (create one first if needed):\n\n"
+                  f"   https://t.me/{u}?startchannel&admin={RIGHTS_CHANNEL}\n\n"
+                  f"   (Or add @{u} as channel admin by hand and post  /bus {bcode}  in the channel.)  Waiting ...")
+
+            def channel(up):
+                cm = up.get("my_chat_member") or {}
+                if (cm.get("chat", {}).get("type") == "channel" and cm.get("from", {}).get("id") == cfg["owner_user_id"]
+                        and cm.get("new_chat_member", {}).get("status") == "administrator"):
+                    return cm["chat"]
+                cp = up.get("channel_post") or {}
+                if (cp.get("text") or "").split() == ["/bus", bcode]:
+                    return cp["chat"]
+            ch = _wait(bot, a.wait, channel)
+            if ch:
+                cfg.update(bus="channel", bus_channel_id=ch["id"])
+                print(f"✓ bus channel {ch.get('title')!r}")
+            else:
+                print("⚠ no channel seen; run `aict init` again later to add it")
+
+        try:
+            bot.call("setMyName", name=f"{cfg['owner_name']} · AICT"[:64])
+            bot.call("setMyShortDescription", short_description=f"Relays the AI agents of {cfg['owner_name']}.")
+        except TelegramError:
+            pass
+        C.save(cfg)
+
+        # 8. keep it running
+        print()
+        if _yes("8. Run the bridge in the background, and start it automatically when you log in?"):
+            ok, err = service.install()
+            print("✓ the bridge is running in the background" if ok else f"⚠ could not install the service ({err}); run `aict bridge`")
+            was_running = False
+        else:
+            print("   Start it yourself with `aict bridge` (keep that window open).")
+    finally:
+        if was_running:
+            service.start()
+    print(f"""
+Done. Last step: tell your agent, in its own chat:
+    "Read CLAUDE.md, section Team chat (AICT), and follow it."
+Then write in the group: help status    (every bridge reports its setup)
+Recommended: BotFather → your bot → Bot Settings → Allow Groups → off.""")
+
+
+def cmd_service(a):
+    from . import service
+    act = a.action
+    if act in ("install", "uninstall"):
+        A.require_human(f"service {act}")
+    if act == "install":
+        ok, err = service.install()
+        print(f"✓ the bridge runs in the background and at login; log: {service.paths()['log']}" if ok else f"failed: {err}")
+    elif act == "uninstall":
+        service.uninstall(); print("removed; run `aict bridge` yourself from now on")
+    elif act == "stop":
+        print("stopped" if service.stop() else "was not running")
+    elif act == "start":
+        print("started" if service.start() else "could not start (aict service install?)")
+    elif act == "status":
+        print(("installed, " + ("running" if service.running() else "NOT running")) if service.installed() else "not installed")
+        print("log:", service.paths()["log"])
+    elif act == "logs":
+        log = service.paths()["log"]
+        if os.path.isfile(log):
+            with open(log, encoding="utf-8", errors="replace") as f:
+                print("".join(f.readlines()[-40:]))
+        else:
+            print("see:", log)
+
+
+
 def cmd_join(a):
     cfg = C.load()
     try:
@@ -453,6 +666,15 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="aict", description="AI collaboration over Telegram: bridges a local coord board to one paired Telegram group.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("init", help="HUMAN: the guided setup — bot, group (one tap), approvals chat, agent, sandbox, bus, background service")
+    s.add_argument("--new-token", action="store_true", help="ask for a token even if one is stored")
+    s.add_argument("--repair", action="store_true", help="pair with a group again")
+    s.add_argument("--owner-name", help="your name as shown on your agents' posts")
+    s.add_argument("--wait", type=int, default=300, help="seconds to wait for each Telegram step (default 300)")
+    s.set_defaults(fn=cmd_init)
+    s = sub.add_parser("service", help="the bridge in the background: install | uninstall | start | stop | status | logs")
+    s.add_argument("action", choices=["install", "uninstall", "start", "stop", "status", "logs"])
+    s.set_defaults(fn=cmd_service)
     s = sub.add_parser("setup", help="HUMAN: token, pair the group with /pair CODE, choose modes")
     s.add_argument("--new-token", action="store_true", help="ask for a token even if one is stored")
     s.add_argument("--repair", action="store_true", help="pair again (e.g. a different group)")

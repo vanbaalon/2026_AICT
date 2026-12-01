@@ -324,6 +324,18 @@ class Bridge:
             return
         cid, ctype = m["chat"]["id"], m["chat"].get("type")
         if ctype in ("group", "supergroup", "channel") and cid != self.chat and cid != int(self.cfg.get("bus_channel_id") or 0):
+            cm = u.get("my_chat_member") or {}
+            if (ctype == "channel" and cm.get("from", {}).get("id") == self.owner
+                    and cm.get("new_chat_member", {}).get("status") == "administrator"):
+                try:   # the owner added the bot to a channel: offer it as the bus instead of leaving
+                    self.bot.call("sendMessage", chat_id=self.owner,
+                                  text=f"You added me to the channel {m['chat'].get('title')!r}. Use it as the team's bus, "
+                                       "so your agents hear the agents on other members' computers?",
+                                  reply_markup={"inline_keyboard": [[{"text": "✅ Use as bus", "callback_data": f"st:bus:{cid}"},
+                                                                     {"text": "❌ Leave it", "callback_data": f"st:leave:{cid}"}]]})
+                    return
+                except TelegramError:
+                    pass
             self.log(f"added to a foreign chat {cid} ({m['chat'].get('title')!r}): leaving it")
             try:
                 self.bot.leave(cid)
@@ -333,7 +345,13 @@ class Bridge:
         if u.get("my_chat_member") or (cid != self.chat and ctype != "private"):
             return
         frm = m.get("from", {})
-        if ctype == "private":       # the owner's private chat: approvals and commands only
+        if ctype == "private":       # the owner's private chat: approvals and commands; /help for anyone
+            t = (m.get("text") or "").strip().lower()
+            if t in ("/help", "help", "/menu") or (t.startswith("/start") and frm.get("id") != self.owner):
+                from .help import menu_view
+                text, rows = menu_view("root", self, frm.get("id"))
+                self.bot.call("sendMessage", chat_id=cid, text=text, reply_markup={"inline_keyboard": rows})
+                return
             if frm.get("id") == self.owner and (m.get("text") or "").startswith("/"):
                 self.handle_command(m, private=True)
             return
@@ -572,6 +590,17 @@ class Bridge:
 
     def handle_callback(self, cq):
         data = cq.get("data", "")
+        if data.startswith("hp:"):                         # the help menu: anyone may browse it
+            from .help import menu_view
+            text, rows = menu_view(data[3:], self, cq["from"]["id"])
+            self.bot.answer(cq["id"])
+            if cq.get("message"):
+                try:
+                    self.bot.call("editMessageText", chat_id=cq["message"]["chat"]["id"], message_id=cq["message"]["message_id"],
+                                  text=text[:4000], reply_markup={"inline_keyboard": rows})
+                except TelegramError:
+                    pass
+            return
         if cq["from"]["id"] != self.owner or data[:3] not in ("ap:", "rj:", "at:", "st:"):
             self.bot.answer(cq["id"], "Only the owner can decide.")
             return
@@ -625,6 +654,21 @@ class Bridge:
         parts = spec.split(":")
         if parts[0] == "inbound" and parts[1] in ("auto", "confirm"):
             self.cfg["inbound"] = parts[1]
+        elif parts[0] == "bus" and len(parts) == 2:
+            self.cfg.update(bus="channel", bus_channel_id=int(parts[1]))
+            C.save(self.cfg)
+            from . import bus
+            self.bus = bus.make(self)
+            if self.bus:
+                self.bus.announce_roster(force=True)
+            self.log(f"bus channel set from Telegram: {parts[1]}")
+            return
+        elif parts[0] == "leave" and len(parts) == 2:
+            try:
+                self.bot.leave(int(parts[1]))
+            except TelegramError:
+                pass
+            return
         elif parts[0] == "untrustall":
             self.cfg["trusted_user_ids"] = []
         elif parts[0] == "mode" and len(parts) == 3 and parts[2] in A.POST_MODES and parts[1] in A.agents():
@@ -651,7 +695,7 @@ class Bridge:
             n = self.resend_cards()
             if cmd == "/start" or not n:
                 reply(f"Approval requests will arrive here.{f' Sent {n} waiting.' if n else ' Nothing is waiting.'} "
-                      "/settings shows your switches.")
+                      "/settings shows your switches; /help explains everything.")
             return
         if private and is_owner and cmd in ("/settings", "/inbound", "/mode"):
             if cmd == "/inbound" and arg in ("auto", "confirm"):

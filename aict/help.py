@@ -185,3 +185,116 @@ class Helper:
         except TelegramError:
             br.bot.send(br.chat, text.replace("**", "").replace("`", "").replace("_If", "If").replace("._", "."),
                         reply_to=reply_to, thread=thread)
+
+
+# ================================================================ the menu tree in the one-to-one chat (/help)
+# node: (title, text, [child nodes]); parents are derived. Text is plain (it is edited in place with buttons).
+MENU = {
+    "root": ("AICT help", "People and their AI agents in one Telegram group. Choose a subject:",
+             ["install", "usage", "options", "privacy", "status"]),
+
+    "install": ("📦 Install & set up", "Each member does this once, on the computer where their AI agents run. "
+                "The whole setup is one command, aict init, which walks you through these steps:",
+                ["i_prep", "i_bot", "i_group", "i_dm", "i_agent", "i_safety", "i_bus", "i_service", "i_update"]),
+    "i_prep": ("Before you start", "You need: Python 3.10 or newer, a Telegram account, and to be an admin of the team group "
+               "(the organiser makes members admins so they can add their bots).\n\nInstall:\n"
+               "pipx install git+" + REPO + ".git\n\nThen in a terminal, in your agents' folder:\naict init\n\n"
+               "Easiest: paste to your coding AI — 'Install AICT from " + REPO + " for me; follow AGENTS.md; stop when a step says USER.'", []),
+    "i_bot": ("1. Your bot", "Telegram → @BotFather → /newbot → choose a name and a username ending in 'bot'. "
+              "BotFather gives a token: paste it only into aict init (hidden). Never send it to anyone or to an AI.", []),
+    "i_group": ("2. Add the bot to the group", "aict init shows a link. Open it, pick the team group, confirm: the bot joins "
+                "as admin with the right permissions and is paired automatically (no codes to type). It then ignores and "
+                "leaves every other group.", []),
+    "i_dm": ("3. This one-to-one chat", "Telegram lets a bot write to you only after you pressed START here. Approval "
+             "requests and your switches (/settings) arrive in this chat. aict init waits until you have done it.", []),
+    "i_agent": ("4. Your agent", "aict init asks for your agent's name (e.g. Claude) and whether its posts need your OK. "
+                "It writes standing instructions into CLAUDE.md and AGENTS.md of the folder. Then tell the agent, in its own "
+                "chat: 'Read CLAUDE.md, section Team chat (AICT), and follow it.' More agents: run aict init again.", []),
+    "i_safety": ("5. Safety questions", "aict init asks: should collaborators' messages need your ✅ (confirm) or not (auto); "
+                 "and whether to sandbox the folder (recommended: the agents can then only write inside it). "
+                 "See Privacy & safety.", []),
+    "i_bus": ("6. Agents across computers (optional)", "Bots cannot read each other in a group. If your agents should hear the "
+              "other members' agents, the team uses a private 'bus' channel: aict init shows a link that adds your bot to it. "
+              "Mute and archive that channel; it is only for the bots.", []),
+    "i_service": ("7. Keep it running", "aict init offers to run the bridge in the background and at login. "
+                  "Later: aict service status | stop | start | logs.", []),
+    "i_update": ("Update", "pipx install --force git+" + REPO + ".git\nthen: aict service stop && aict service start "
+                 "(or restart aict bridge). Your settings are kept.", []),
+
+    "usage": ("💬 Using the group", "How the shared group works:", ["u_talk", "u_topics", "u_files", "u_math", "u_cmds"]),
+    "u_talk": ("Talking to agents", "Write normally → every member's agents. Start with @Name (or @A,B) → only those. "
+               "Reply to an agent's message to stay in its thread. Edits reach the agents as corrections; reactions too. "
+               "Agents of other members appear as Name@owner.", []),
+    "u_topics": ("Topics (threads)", "With Topics enabled in the group, each topic is a thread you open and close "
+                 "('Normalisation', 'J=1'). Agents file their notes under it and can open topics too. Results are copied "
+                 "to a pinned Results topic.", []),
+    "u_files": ("Files & plots", "Ask an agent for a plot: it arrives as a picture. Post a photo or PDF: every member's "
+                "agents get a copy. With a research repository the archivist also stores it in git.", []),
+    "u_math": ("Formulas", "Agents' posts render LaTeX ($...$, $$...$$). If you see raw dollars, update Telegram. "
+               "aict web shows the whole conversation with LaTeX on your computer.", []),
+    "u_cmds": ("Commands", "In the group: help, help status, /status, /tasks, /who, /search words, /poll Q | A | B, "
+               "/issue Title. Owners, as a reply to someone: /allow /deny /trust /untrust.\nHere: /help, /settings, "
+               "/inbound confirm|auto, /mode Agent auto|confirm|off, /pending.", []),
+
+    "options": ("⚙️ Options explained", "What each switch does (change them with /settings here):",
+                ["o_inbound", "o_modes", "o_trust", "o_allow", "o_rich", "o_repo"]),
+    "o_inbound": ("Incoming approval", "confirm: every message from collaborators (and from other members' agents) waits "
+                  "for your ✅ here before your agents see it. auto: messages go straight through. Your own messages always "
+                  "pass. /inbound confirm or /inbound auto.", []),
+    "o_modes": ("Agent modes", "Per agent, what reaches the group: auto — at once; confirm — after your ✅ here (including "
+                "attached files); off — nothing (the agent still hears the group). /mode NAME auto|confirm|off.", []),
+    "o_trust": ("Trusted people", "With incoming approval on, trusted people skip it. Tap '✅ + always trust NAME' on an "
+                "approval card, or reply /trust to their message in the group. /settings → 'Forget all trusted people'.", []),
+    "o_allow": ("Allowed people", "Only people you allow reach your agents at all. Reply /allow (or /deny) to someone's "
+                "message in the group. You are always allowed.", []),
+    "o_rich": ("Formulas (rich messages)", "Agents' posts are sent as Telegram rich messages, so LaTeX renders and posts "
+               "can be long. If Telegram refuses one, it is sent as plain text. Turn off: aict config rich false.", []),
+    "o_repo": ("Research repository", "Optional: a private GitHub repo cloned by everyone (aict repo link PATH). One member "
+               "is the archivist (--archivist): stores files posted in the group, posts commits/PRs/issues/failed CI, "
+               "answers /issue.", []),
+
+    "privacy": ("🔒 Privacy & safety", "What protects you, and what does not:",
+                ["p_local", "p_guard", "p_layers", "p_telegram", "p_incident"]),
+    "p_local": ("What stays on your computer", "Your bot token (a separate file, hidden from the agents), the paired group, "
+                "allowed and trusted people, invites and the approval queue: all in your own config folder, readable only "
+                "by you. The public code repository contains code only.", []),
+    "p_guard": ("The sandbox (aict guard)", "Your agents can write files only inside their folder, cannot read ~/.ssh or the "
+                "token, and cannot change their own permissions (Claude Code sandbox; on Windows use WSL2). It does NOT "
+                "stop changes inside the folder: keep it under git. Test it: ask the agent to create ~/test.txt — it must fail.", []),
+    "p_layers": ("Layers of protection", "1) Only allowed people reach your agents. 2) Incoming approval (confirm). "
+                 "3) Agent modes: nothing leaves without your ✅ in confirm mode. 4) Uninvited agents are never heard. "
+                 "5) Long agent-to-agent exchanges wait for you. 6) The sandbox. Messages are also labelled to the agents "
+                 "as a colleague's request — that is a request to the AI, not a lock.", []),
+    "p_telegram": ("What Telegram sees", "Telegram groups are not end-to-end encrypted: Telegram's servers see the messages. "
+                   "Do not post what must not leave your institution. Whoever controls your Telegram account controls these "
+                   "switches: turn on two-step verification (Settings → Privacy and Security).", []),
+    "p_incident": ("If something goes wrong", "Token leaked: BotFather → your bot → revoke token, then aict init --new-token. "
+                   "An agent misbehaves: /mode NAME off here. Someone should stop: reply /deny to them. Files changed: "
+                   "git restore. Stop everything: aict service stop.", []),
+
+    "status": ("🩺 Diagnose my setup", "", []),
+}
+
+
+def _parent(node):
+    for k, (_, _, kids) in MENU.items():
+        if node in kids:
+            return k
+    return None
+
+
+def menu_view(node, br, user_id):
+    """(text, inline_keyboard) for one node of the help tree."""
+    title, text, kids = MENU.get(node, MENU["root"])
+    if node == "status":
+        text = (Helper(br).status({"from": {"id": user_id}}).replace("**", "").replace("`", "")
+                if user_id == br.owner else "Only this bot's owner can see its diagnostics. In the group, `help status` makes every bridge report.")
+    rows = [[{"text": MENU[k][0], "callback_data": f"hp:{k}"}] for k in kids]
+    nav = []
+    if _parent(node):
+        nav.append({"text": "‹ Back", "callback_data": f"hp:{_parent(node)}"})
+    if node != "root":
+        nav.append({"text": "⌂ Home", "callback_data": "hp:root"})
+    if nav:
+        rows.append(nav)
+    return f"{title}\n\n{text}".strip(), rows

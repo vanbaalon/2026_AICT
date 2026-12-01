@@ -239,3 +239,71 @@ class HelpTest(Harness):
         self.pump(msg("help me check the residue at x0"), msg("help?"))
         bodies = [m["body"] for m in self.coord_log()]
         self.assertIn("help me check the residue at x0", bodies)
+
+
+class PrivateMenuTest(Harness):
+    def menu_calls(self, method):
+        return [kw for m, kw in FakeBot.calls if m == method and "reply_markup" in kw]
+
+    def test_help_menu_tree(self):
+        self.pump(msg("/help", chat=OWNER, ctype="private"))
+        root = self.menu_calls("sendMessage")[-1]
+        labels = [r[0]["text"] for r in root["reply_markup"]["inline_keyboard"]]
+        self.assertTrue(any("Install" in l for l in labels) and any("Privacy" in l for l in labels))
+        cq = lambda frm, data: {"update_id": 9600 + len(FakeBot.calls), "callback_query": {
+            "id": "c", "from": {"id": frm}, "data": data, "message": {"chat": {"id": frm}, "message_id": 5}}}
+        self.pump(cq(OWNER, "hp:install"))
+        page = self.menu_calls("editMessageText")[-1]
+        self.assertIn("aict init", page["text"])
+        self.assertTrue(any(b["text"].startswith("‹ Back") for row in page["reply_markup"]["inline_keyboard"] for b in row))
+        self.pump(cq(OWNER, "hp:p_guard"))
+        self.assertIn("sandbox", self.menu_calls("editMessageText")[-1]["text"].lower())
+        self.pump(cq(OWNER, "hp:status"))                      # the owner gets diagnostics
+        self.assertIn("bridge", self.menu_calls("editMessageText")[-1]["text"])
+        self.pump(cq(FRIEND, "hp:status"))                     # anyone may browse, but not see the owner's setup
+        self.assertIn("Only this bot's owner", self.menu_calls("editMessageText")[-1]["text"])
+        self.pump(msg("help", frm=FRIEND, chat=FRIEND, ctype="private"))   # a newcomer can open it too
+        self.assertEqual(self.menu_calls("sendMessage")[-1]["chat_id"], FRIEND)
+
+    def test_channel_added_by_owner_is_offered_as_bus(self):
+        self.pump({"update_id": 9700, "my_chat_member": {"chat": {"id": -3003, "type": "channel", "title": "bus"},
+                                                         "from": {"id": OWNER}, "new_chat_member": {"status": "administrator"}}})
+        self.assertEqual(FakeBot.left, [])
+        offer = self.menu_calls("sendMessage")[-1]
+        self.assertEqual(offer["chat_id"], OWNER)
+        self.pump({"update_id": 9701, "callback_query": {"id": "c", "from": {"id": OWNER}, "data": "st:bus:-3003"}})
+        self.assertEqual((self.cfg()["bus"], self.cfg()["bus_channel_id"]), ("channel", -3003))
+        # added to a channel by someone else: left as before
+        self.pump({"update_id": 9702, "my_chat_member": {"chat": {"id": -4004, "type": "channel", "title": "x"},
+                                                         "from": {"id": FRIEND}, "new_chat_member": {"status": "administrator"}}})
+        self.assertEqual(FakeBot.left, [-4004])
+
+
+class InitTest(Harness):
+    def test_guided_init(self):
+        import builtins, io, secrets
+        from contextlib import redirect_stdout
+        from aict import cli, guard
+        answers = iter(["", "Plemelj", "confirm", "auto", "y", "n", "n"])   # folder, agent, mode, inbound, guard, bus, service
+        group_msg = {"update_id": 9800, "message": {"message_id": 1, "chat": {"id": -5005, "type": "supergroup", "title": "Team"},
+                                                    "from": {"id": OWNER, "first_name": "Nik", "is_bot": False},
+                                                    "text": "/start@aict_test_bot deadbeef"}}
+        FakeBot.inbox = [group_msg]
+        saved = (cli.Bot, builtins.input, secrets.token_hex, cli.A.require_human)
+        cli.Bot, builtins.input = FakeBot, lambda *a: next(answers)
+        secrets.token_hex = lambda n=4: "deadbeef"
+        cli.A.require_human = lambda what: None
+        try:
+            with redirect_stdout(io.StringIO()) as out:
+                cli.main(["init", "--repair", "--wait", "2"])
+        finally:
+            cli.Bot, builtins.input, secrets.token_hex, cli.A.require_human = saved
+        text = out.getvalue()
+        self.assertIn("startgroup=deadbeef&admin=manage_topics+pin_messages+delete_messages", text)
+        cfg = self.cfg()
+        self.assertEqual((cfg["chat_id"], cfg["owner_user_id"]), (-5005, OWNER))
+        self.assertEqual(self.A.agents().get("Plemelj"), "confirm")
+        root = cfg["project_root"]
+        self.assertIn("aict coord wait --me Plemelj", open(os.path.join(root, "CLAUDE.md")).read())
+        self.assertTrue(guard.installed(root))
+        self.assertIn("Read CLAUDE.md", text)

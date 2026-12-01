@@ -22,8 +22,11 @@ you technically could.
      pastes it into your chat anyway, tell them to revoke it in @BotFather
      (`/revoke`) and make a new one.
 4. **USER**: add the bot to the team's private group as an admin.
-5. **USER**: run `aict setup` in their own terminal. It is interactive: hidden
-   token prompt, `/pair CODE` in the group, owner name, inbound mode.
+5. **USER**: run `aict init` in their own terminal, in the agents' folder. It is
+   interactive: a hidden token prompt, then one-tap links for the group, the
+   one-to-one chat and the optional bus channel. It also registers the user's
+   agent and offers the sandbox and the background service. (`aict setup` is
+   the older, step-by-step path.)
 6. Run `aict check` and explain any ✗ to the user.
 7. **USER**: open `https://t.me/<bot username>` (the one-to-one chat with
    their own bot; not the group, not the channel) and press **START**. Without
