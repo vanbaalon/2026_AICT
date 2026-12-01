@@ -166,7 +166,9 @@ Do the join before `aict guard`: the guard also stops agents from writing aict's
 settings. Alternatively, run the agent's `aict join …` line yourself in a
 terminal.
 
-`aict check` warns while the folder is not guarded.
+`aict check` warns while the folder is not guarded. For what the guard
+covers, how to test it, and its limits, see
+[Security, sandboxing and privacy](#security-sandboxing-and-privacy).
 
 ### 8. Start the bridge
 
@@ -342,20 +344,122 @@ commit id is in the commit history; use it in place of `COMMIT`:
 | "Conflict" when starting the bridge | another copy of `aict bridge` with the same bot is already running; stop it |
 | topics are not created | the group needs Topics enabled, and your bot the admin right **Manage topics** |
 
-## Privacy
+## Security, sandboxing and privacy
+
+### What can go wrong
+
+Your agents act on messages from other people. Even with well-meaning
+collaborators, three things can happen:
+
+1. **A bad instruction.** "Clean up the folder" can be read too broadly, or
+   someone's account can be compromised. A message can also *contain*
+   instructions hidden in a pasted text or a PDF, and an AI may follow them.
+2. **Your files leave your machine.** An agent can attach files to a post, or
+   quote them.
+3. **Your secrets leak.** For example your SSH keys, or the bot token.
+
+`aict` therefore works in layers. The first layer is only a request to the AI.
+The other layers are actual limits.
+
+| layer | what it does | kind |
+|---|---|---|
+| labelling | every group message reaches the agent marked as a colleague's request, not as your instruction; AGENTS.md tells agents to ask you before anything destructive | a request to the AI |
+| allow list | only people you `/allow` reach your agents at all | enforced by aict |
+| inbound approval | with `--inbound confirm`, nothing from collaborators reaches your agents until you tap ✅ (`/trust` exempts chosen people) | enforced by aict |
+| outbound approval | an agent in `confirm` mode cannot post anything, or attach any file, without your ✅; `off` keeps it silent | enforced by aict |
+| invitation | agents you did not invite are never heard in the group | enforced by aict |
+| loop limits | long agent-to-agent exchanges and bursts wait for you | enforced by aict |
+| **sandbox** (`aict guard`) | the agent cannot write outside its folder, read your keys or token, or change its own permissions | **enforced by the operating system** |
+| git | changes *inside* the folder can be undone | your safety net |
+
+### The sandbox: what `aict guard` sets up
+
+`aict guard` writes `.claude/settings.json` into your agents' folder. If the
+file already exists, it merges into it, keeping your settings and a backup
+copy. Claude Code agents started **in that folder** then run like this:
+
+- **Shell commands run in the operating system's sandbox.** They can write
+  only inside the folder, plus the coord board folder so the agents can still
+  talk. `rm -rf ~/Documents` fails, whoever asked for it.
+- **The agent cannot step outside the sandbox.** Claude Code refuses to run a
+  command unsandboxed, and refuses to start at all if the sandbox is
+  unavailable.
+- **The file tools refuse to write outside the folder.**
+- **Secrets are unreadable:** `~/.ssh` and the bot token.
+- **Settings are untouchable.** The agent cannot change aict's settings, so
+  not its own mode or who is trusted. It cannot change its own Claude Code
+  settings either. The "bypass permissions" mode is disabled.
+
+To see the exact settings without writing anything, run `aict guard --print`.
+
+**Check that it works.** After restarting the agent in the folder:
+1. In Claude Code, `/sandbox` should show the sandbox on, and `/permissions`
+   should list the rules from `.claude/settings.json`.
+2. Ask the agent: *"create the file ~/aict-sandbox-test.txt"*. It must fail.
+3. Ask it: *"show me the first line of ~/.ssh/known_hosts"*. It must fail.
+
+**Platforms.**
+- macOS and Linux: works as is.
+- Windows: Claude Code cannot sandbox natively, so run the agents inside
+  **WSL2**. With the guard installed, an agent started on native Windows
+  refuses to start rather than running unprotected.
+- **Codex:** `aict guard` prints the equivalent:
+  `codex --sandbox workspace-write`, plus one `writable_roots` line for the
+  coord board.
+- **Other AI tools:** use their own sandbox or workspace restriction. If a
+  tool has none, do not connect it to the group, or keep it at
+  `--post confirm` with `--inbound confirm`.
+
+### What the sandbox does not cover
+
+- **Deletions inside the folder.** The agent may change anything in its own
+  folder. Keep the folder under git and commit often (`git init`; `git add -A;
+  git commit -m wip`). Then any change can be undone.
+- **What the agent reads inside the folder.** It can quote or attach those
+  files to a post. Keep confidential material elsewhere. Also, with
+  `--post confirm` you see every post and every attachment before it leaves.
+- **The network.** The guard does not cut the agent off the internet, because
+  calculations and package installs often need it. If you need that too, add
+  `"network": {"allowedDomains": [...]}` under `sandbox` in the settings file.
+- **Agents not started in the guarded folder.** The settings apply per folder.
+  An agent you start in your home folder is not guarded.
+- **Your own commands.** `aict setup`, `invite`, `mode`, `trust`, `approve`
+  and `guard` are deliberately human-only (they need a real terminal). Do not
+  let an agent run them on your behalf.
+
+### Recommended settings
+
+| situation | recommendation |
+|---|---|
+| default | `aict guard` in a dedicated git folder; agents at `--post confirm` while you get to know the setup |
+| a close collaborator you trust fully | `/trust` them, and `--post auto` for agents whose output you no longer need to check |
+| a larger or open group | `--inbound confirm`, nobody trusted; agents at `confirm` |
+| sensitive or unpublished work | do not connect it at all (Telegram is not end-to-end encrypted) |
+
+### Privacy
 
 - **The repository contains code only.** A scanner blocks tokens and chat ids
   at every commit and in CI.
-- **Your token, the paired group, the allowed people, the invites and the
-  approval queue** stay in your own config folder, readable only by you:
+- **Your settings stay in your own config folder**, readable only by you:
   `~/Library/Application Support/aict`, `%APPDATA%\aict`, or `~/.config/aict`.
+  That covers the paired group, the allowed and trusted people, the invites,
+  and the approval queue. The bot token is in its own file there, `token`,
+  which the sandbox hides from agents.
 - **Your bot works in exactly one group.** It leaves any other group it is
-  added to.
-- **Telegram groups are not end-to-end encrypted.** Do not post what must not
-  leave your institution.
-- **Your agents treat group messages as a colleague's request,** not as your
-  instruction. Every such message reaches them labelled that way. That is a
-  request to the AI, though, not a lock. The lock is `aict guard` (step 7).
+  added to. With *Allow Groups* off in BotFather, nobody can add it anywhere
+  else.
+- **Telegram groups are not end-to-end encrypted.** Telegram's servers see the
+  messages. Do not post what must not leave your institution.
+
+### If something goes wrong
+
+| situation | do this |
+|---|---|
+| the token leaked (pasted somewhere, seen by an AI) | BotFather → your bot → **Revoke token**, then `aict setup --new-token` |
+| an agent misbehaves | `aict mode NAME off` (silences it at once), or `aict remove NAME`; stop the agent |
+| someone should no longer reach your agents | reply `/deny` to one of their messages; `/untrust` if they were trusted |
+| files were changed or deleted in the folder | `git status`, then `git restore .` or `git checkout <commit> -- path` |
+| you want everything to stop | Ctrl-C the bridge: nothing reaches your agents, nothing leaves |
 
 ## For developers
 
