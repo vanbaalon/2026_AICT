@@ -116,7 +116,7 @@ class Harness(unittest.TestCase):
         FakeBot.rich_fails = False
         FakeBot.admins = []
         cfg = config.load()
-        cfg.update(digest_time="", literature=False, transcribe="off")       # time/network-dependent features: own tests
+        cfg.update(digest_time="", literature=False, transcribe="off", status_board=False, typing=False)       # time/network-dependent features: own tests
         cfg.update(bot_token="1:fake", chat_id=CHAT, owner_user_id=OWNER, owner_name="Nik",
                    allowed_user_ids=[OWNER, FRIEND], project_root=os.path.join(self.tmp, "proj"),
                    coord_project="testproj")
@@ -174,7 +174,7 @@ class BridgeTest(Harness):
         self.pump()
         g = self.to_group()
         self.assertEqual(len(g), 1)
-        self.assertTrue(g[0]["text"].startswith("🤖 Plemelj · Nik's agent"), g[0]["text"])
+        self.assertTrue(g[0]["text"].startswith("**Plemelj** · *Nik's agent*"), g[0]["text"])
 
     def test_repeated_text_shown_once(self):
         m = {"id": 2, "sender": "KolyaAgent", "recipients": ["all"], "kind": "info",

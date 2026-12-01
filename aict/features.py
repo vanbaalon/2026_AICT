@@ -65,7 +65,7 @@ class Features:
                 pass
 
     def tick(self):
-        for f in (self.task_progress, self.ask_progress, self.bustest_report):
+        for f in (self.task_progress, self.ask_progress, self.bustest_report, self.typing, self.status_board):
             try:
                 f()
             except (TelegramError, OSError, RuntimeError) as e:
@@ -457,3 +457,91 @@ def first_png(node):
             if r:
                 return r
     return None
+
+
+# ================================================================ presence: who is listening, busy, away
+def _age(ts):
+    try:
+        return time.time() - datetime.strptime(ts, "%Y-%m-%d %H:%M:%S").timestamp()
+    except (TypeError, ValueError):
+        return 1e12
+
+
+PRESENCE = {"listening": "🟢", "busy": "🟡", "away": "⚪"}
+
+
+def presence(feat):
+    """{agent: (state, words)} for this machine's agents, from coord's presence table (wait heartbeat every 30 s)."""
+    out = {}
+    rows = {r["agent"]: r for r in feat.q("SELECT * FROM presence")}
+    for a in sorted(A.agents()):
+        r = rows.get(a)
+        if r is None:
+            out[a] = ("away", "never connected")
+            continue
+        wait, act = _age(r["last_wait"]), min(_age(r["last_inbox"]), _age(r["last_post"]))
+        if r["waiting"] and wait < 120:
+            out[a] = ("listening", "listening")
+        elif act < 900:
+            out[a] = ("busy", "busy")
+        else:
+            out[a] = ("away", "away")
+    return out
+
+
+def presence_line(feat):
+    owner = feat.cfg.get("owner_name") or feat.cfg["machine"]
+    p = presence(feat)
+    if not p:
+        return None
+    return f"{owner}'s agents: " + " · ".join(f"{PRESENCE[s]} {a} {w}" for a, (s, w) in p.items())
+
+
+def _typing(self):
+    """'… is typing' in the group while one of my agents has read a question to it and not yet answered (≤ 10 min)."""
+    if not self.cfg.get("typing", True) or time.time() - getattr(self, "_typed", 0) < 4.5:
+        return
+    bridge_id = self.cfg["bridge_agent"]
+    agents = sorted(A.agents())
+    if not agents:
+        return
+    since = datetime.fromtimestamp(time.time() - 600).strftime("%Y-%m-%d %H:%M:%S")
+    q = ",".join("?" * len(agents))
+    rows = self.q(f"SELECT DISTINCT m.id FROM messages m JOIN reads r ON r.msg=m.id AND r.agent IN ({q}) "
+                  f"WHERE m.sender=? AND r.ts>=? AND m.recipients<>? "
+                  f"AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.reply_to=m.id AND a.sender<>?)",
+                  agents + [bridge_id, since, json.dumps([bridge_id]), bridge_id])
+    answered = A.kv_get("guessed_answers", {})
+    pending = [r["id"] for r in rows if str(r["id"]) not in answered]
+    if pending:
+        _, thread = A.tg_and_thread_for(self.br.chat, pending[-1])
+        self.br.bot.call("sendChatAction", chat_id=self.br.chat, action="typing", message_thread_id=thread)
+        self._typed = time.time()
+
+
+def _status_board(self):
+    """One pinned line per member, edited in place when an agent's state changes (at most once a minute)."""
+    if not self.cfg.get("status_board", True):
+        return
+    line = presence_line(self)
+    st = A.kv_get("status_msg", {})
+    if not line or line == st.get("text") or time.time() - st.get("t", 0) < 60:
+        return
+    try:
+        if st.get("id"):
+            self.br.bot.call("editMessageText", chat_id=self.br.chat, message_id=st["id"], text=line)
+        else:
+            raise TelegramError("no message yet")
+    except TelegramError:
+        m = self.br.bot.send(self.br.chat, line)
+        st["id"] = m["message_id"]
+        try:
+            self.br.bot.call("pinChatMessage", chat_id=self.br.chat, message_id=st["id"], disable_notification=True)
+        except TelegramError:
+            pass
+    st.update(text=line, t=time.time())
+    A.kv_set("status_msg", st)
+
+
+Features.typing = _typing
+Features.status_board = _status_board

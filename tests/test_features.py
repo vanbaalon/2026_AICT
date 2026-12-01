@@ -206,3 +206,39 @@ class TimedTrustTest(Harness):
         self.pump(post(1, 51), post(2, 52))                                  # allowed for an hour: straight through
         got = [m["subject"] for m in self.coord_log() if m["sender"] == "Forman@carlos"]
         self.assertEqual(got, ["step 0", "step 1", "step 2"])
+
+
+class LookAndPresenceTest(Harness):
+    def test_rich_layout(self):
+        from aict.bridge import to_telegram
+        m = {"id": 17, "sender": "Plemelj", "recipients": ["all"], "kind": "result", "subject": "N3 at the reference state",
+             "summary": "Agrees to 1e-25.", "body": "Details $x^2$."}
+        t = to_telegram(m, self.cfg(), rich=True)
+        self.assertEqual(t.splitlines()[0], "**Plemelj** · *Nik's agent* · 📌 result · #17")
+        self.assertIn("**N3 at the reference state**", t)
+        self.assertIn("*Agrees to 1e-25.*", t)
+        plain = to_telegram(dict(m, kind="info"), self.cfg())
+        self.assertTrue(plain.startswith("🤖 Plemelj · Nik's agent  #17"))
+
+    def test_status_board_and_typing(self):
+        cfg = self.cfg(); cfg.update(status_board=True, typing=True); self.C.save(cfg)
+        self.invite_join("Plemelj", "auto")
+        self.pump()
+        board = [s for s in FakeBot.sent if s["chat"] == CHAT and "Nik's agents:" in s["text"]]
+        self.assertEqual(len(board), 1)
+        self.assertIn("⚪ Plemelj", board[0]["text"])                         # not waiting yet
+        self.assertTrue(any(m == "pinChatMessage" for m, _ in FakeBot.calls))
+        # the agent arms (a wait with a heartbeat) -> listening; the board is edited, not re-posted
+        self.B.run_coord(self.cfg(), ["wait", "--timeout", "1", "--interval", "1"], agent="Plemelj")
+        self.A.kv_set("status_msg", dict(self.A.kv_get("status_msg"), t=0))    # skip the once-a-minute throttle
+        con = __import__("sqlite3").connect(self.B.coord_db_path(self.cfg()))
+        con.execute("UPDATE presence SET waiting=1, last_wait=datetime('now','localtime') WHERE agent='Plemelj'"); con.commit(); con.close()
+        self.pump()
+        edits = [kw["text"] for m, kw in FakeBot.calls if m == "editMessageText"]
+        self.assertTrue(edits and "🟢 Plemelj listening" in edits[-1], edits)
+        # a question directed to it, read and not yet answered -> "typing"
+        self.pump(msg("@Plemelj what is N3?"))
+        self.B.run_coord(self.cfg(), ["inbox"], agent="Plemelj")
+        self.pump()
+        self.assertTrue(any(m == "sendChatAction" and kw.get("action") == "typing" and kw.get("chat_id") == CHAT
+                            for m, kw in FakeBot.calls))

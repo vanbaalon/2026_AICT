@@ -53,6 +53,8 @@ DEFAULTS = {
     "literature": True,         # arXiv / DOI links: fetch title + abstract for the agents, BibTeX into the repo
     "quiet_hours": "",          # e.g. "22-7": agents' posts in these hours wait for your approval
     "max_posts_per_hour": 30,   # an agent posting more than this per hour waits for approval (0 = no limit)
+    "status_board": True,       # a pinned line per member: 🟢 listening · 🟡 busy · ⚪ away, edited when it changes
+    "typing": True,             # "… is typing" while an agent works on a question directed to it
     "reactions": True,          # react on people's messages: 👀 when an agent has read it, 👌 when it has answered
     "read_reaction": "👀",
     "done_reaction": "👌",      # kind=result posts are also forwarded to a pinned "Results" topic

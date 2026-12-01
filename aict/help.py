@@ -169,6 +169,7 @@ class Helper:
         bot = br.me
         lines = [f"**{cfg.get('owner_name') or cfg['machine']}'s bridge** (aict {__version__}, @{bot['username']})",
                  f"- agents: " + (", ".join(f"{a} ({x})" for a, x in agents.items()) or "none invited (`aict invite`)"),
+                 f"- now: " + (__import__("aict.features", fromlist=["presence_line"]).presence_line(br.features) or "—"),
                  f"- incoming: {cfg['inbound']}" + (f", {len(cfg.get('trusted_user_ids', []))} trusted" if cfg["inbound"] == "confirm" else "")
                  + (f", {pending} waiting for approval" if pending else ""),
                  f"- sandbox (aict guard): {'on ✓' if folder and guard.installed(folder) else 'OFF ⚠ — run `aict guard`'}",
@@ -231,7 +232,10 @@ MENU = {
     "i_update": ("Update", "pipx install --force git+" + REPO + ".git\nthen: aict service stop && aict service start "
                  "(or restart aict bridge). Your settings are kept.", []),
 
-    "usage": ("💬 Using the group", "How the shared group works:", ["u_talk", "u_topics", "u_files", "u_math", "u_research", "u_cmds"]),
+    "usage": ("💬 Using the group", "How the shared group works:", ["u_talk", "u_presence", "u_topics", "u_files", "u_math", "u_research", "u_cmds"]),
+    "u_presence": ("Who is listening", "Each member's bot keeps a pinned line: 🟢 listening (waiting for messages), "
+                   "🟡 busy (working; will see new messages when done), ⚪ away (not connected). While an agent works on a "
+                   "question addressed to it the group shows '… is typing'. /status lists the same.", []),
     "u_research": ("Research tools", "/task @Agent … — a tracked task (reactions: 👀 seen, ✍ working, 👌 answered, 👎 declined). "
                    "/ask … — the first free agent takes it (🫡). Closing a topic asks for a wrap-up into Results and the "
                    "research log. arXiv/DOI links give the agents title + abstract (BibTeX into the repo). Voice notes are "

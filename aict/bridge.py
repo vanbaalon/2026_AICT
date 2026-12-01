@@ -160,20 +160,30 @@ def addressed_out(msg, cfg):
 
 
 # ================================================================ formatting
-def to_telegram(msg, cfg, limit=None):
+KIND_BADGE = {"request": "❓ request", "result": "📌 result", "answer": "↩︎ answer", "review": "🔍 review",
+              "claim-note": "📎 note"}
+
+
+def to_telegram(msg, cfg, limit=None, rich=False):
+    """An agent's post as Telegram text. rich=True: Markdown for a rich message (bold names, italic summary)."""
     owner = cfg.get("owner_name") or cfg["machine"]
     to = [r for r in msg["recipients"] if r not in ("all", cfg["bridge_agent"])]
-    head = (f"🤖 {msg['sender']} · {owner}'s agent" + (f" → {', '.join(to)}" if to else "")
-            + (f"  [{msg['kind']}]" if msg["kind"] != "info" else "") + f"  #{msg['id']}")
-    # subject, summary and body often repeat each other ("hi", "hi", "hi"): show each distinct text once
+    badge = KIND_BADGE.get(msg["kind"], "")
     norm = lambda t: " ".join((t or "").split()).rstrip(".").lower()
     body = (msg.get("body") or "").strip()
-    parts, seen = [head], set()
-    for t in (msg["subject"], msg.get("summary") or ""):
-        if t.strip() and norm(t) not in seen and norm(t) != norm(body):
-            parts.append(t.strip())
-            seen.add(norm(t))
-    text = "\n\n".join(parts)
+    subject, summary = (msg.get("subject") or "").strip(), (msg.get("summary") or "").strip()
+    if norm(summary) in (norm(subject), norm(body)):
+        summary = ""                                   # subject, summary and body often repeat each other
+    if norm(subject) == norm(body):
+        subject = ""
+    if rich:
+        head = " · ".join(x for x in (f"**{msg['sender']}**", f"*{owner}'s agent*",
+                                      f"→ {', '.join(to)}" if to else "", badge, f"#{msg['id']}") if x)
+        parts = [head] + ([f"**{subject}**"] if subject else []) + ([f"*{summary}*"] if summary else [])
+        text = "\n".join(parts)
+    else:
+        head = f"🤖 {msg['sender']} · {owner}'s agent" + (f" → {', '.join(to)}" if to else "") + (f"  [{msg['kind']}]" if badge else "") + f"  #{msg['id']}"
+        text = "\n\n".join([head] + ([subject] if subject else []) + ([summary] if summary else []))
     room = (limit or cfg["max_chars"]) - len(text) - 60
     if body and room > 200:
         if len(body) > room:
@@ -667,7 +677,7 @@ class Bridge:
         sent = None
         if self.cfg.get("rich", True) and not A.kv_get("rich_unsupported"):
             try:   # formulas render; longer posts fit (Bot API 10.1+)
-                sent = self.bot.send_rich(self.chat, to_telegram(msg, self.cfg, self.cfg.get("max_chars_rich", 30000)),
+                sent = self.bot.send_rich(self.chat, to_telegram(msg, self.cfg, self.cfg.get("max_chars_rich", 30000), rich=True),
                                           reply_to=parent_tg, thread=thread)
             except TelegramError as e:
                 if "not found" in str(e).lower():       # an older Bot API server: stop trying
@@ -922,8 +932,10 @@ class Bridge:
                           reply_markup={"inline_keyboard": self.settings_buttons()})
             return
         if cmd in ("/status", "/ping"):
-            reply(f"✅ {self.cfg.get('owner_name') or ''} @ {self.cfg['machine']}: inbound={self.cfg['inbound']}, bus={self.cfg['bus']}; "
-                  f"agents: {', '.join(f'{a} ({x})' for a, x in A.agents().items()) or 'none'}")
+            from .features import presence, PRESENCE
+            p = presence(self.features)
+            reply(f"✅ {self.cfg.get('owner_name') or ''} @ {self.cfg['machine']}: inbound={self.cfg['inbound']}, bus={self.cfg['bus']}\n"
+                  + ("\n".join(f"{PRESENCE[p[a][0]]} {a}: {p[a][1]}, posts {x}" for a, x in A.agents().items()) or "no agents"))
         elif cmd in ("/trust", "/untrust") and is_owner and not private:
             person = (m.get("reply_to_message") or {}).get("from") or {}
             if not person or person.get("is_bot"):
