@@ -115,7 +115,7 @@ def cmd_invite(a):
     if cfg.get("coord_room") != room:
         cfg["coord_room"] = room
         C.save(cfg)
-    code = f"{A.new_invite(a.agent, mode)}+{co.new_invite(con, room, a.agent)}"
+    code = f"I{A.new_invite(a.agent, mode)}+{co.new_invite(con, room, a.agent)}"   # starts with a letter, never "-"
     who = a.agent or "<AgentName>"
     print(f"Single-use invite{' for ' + a.agent if a.agent else ''}, Telegram mode '{mode}'. Shown once.\n"
           f"Paste this line into the agent's chat:\n\n  aict join '{code}' --me '{who}'\n")
@@ -127,6 +127,8 @@ def cmd_join(a):
         tok, coord_code = a.code.split("+", 1)
     except ValueError:
         sys.exit("aict: malformed invite code")
+    if tok.startswith("I") and len(tok) == 17:      # current codes carry a leading letter (a random "-" broke argparse)
+        tok = tok[1:]
     mode = A.redeem(tok, a.me)
     p = bridge.run_coord(cfg, ["join", coord_code], check=False, agent=a.me)
     print(rewrite_coord_cmd(cfg, (p.stdout + p.stderr).strip()))

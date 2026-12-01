@@ -158,7 +158,7 @@ def addressed_out(msg, cfg):
 
 
 # ================================================================ formatting
-def to_telegram(msg, cfg):
+def to_telegram(msg, cfg, limit=None):
     owner = cfg.get("owner_name") or cfg["machine"]
     to = [r for r in msg["recipients"] if r not in ("all", cfg["bridge_agent"])]
     head = (f"🤖 {msg['sender']} · {owner}'s agent" + (f" → {', '.join(to)}" if to else "")
@@ -172,7 +172,7 @@ def to_telegram(msg, cfg):
             parts.append(t.strip())
             seen.add(norm(t))
     text = "\n\n".join(parts)
-    room = cfg["max_chars"] - len(text) - 60
+    room = (limit or cfg["max_chars"]) - len(text) - 60
     if body and room > 200:
         if len(body) > room:
             body = body[:room].rstrip() + f"\n… (truncated; full text: aict web, or coord show {msg['id']})"
@@ -480,7 +480,17 @@ class Bridge:
         parent_tg, thread = (A.tg_and_thread_for(self.chat, msg["reply_to"]) if msg.get("reply_to") else (None, None))
         if thread is None and not parent_tg:
             thread = self.topics.thread_for_section(msg)
-        sent = self.bot.send(self.chat, text, reply_to=parent_tg, thread=thread)
+        sent = None
+        if self.cfg.get("rich", True) and not A.kv_get("rich_unsupported"):
+            try:   # formulas render; longer posts fit (Bot API 10.1+)
+                sent = self.bot.send_rich(self.chat, to_telegram(msg, self.cfg, self.cfg.get("max_chars_rich", 30000)),
+                                          reply_to=parent_tg, thread=thread)
+            except TelegramError as e:
+                if "not found" in str(e).lower():       # an older Bot API server: stop trying
+                    A.kv_set("rich_unsupported", True)
+                self.log(f"rich message refused ({e}); sending plain text")
+        if not sent:
+            sent = self.bot.send(self.chat, text, reply_to=parent_tg, thread=thread)
         A.map_put(self.chat, sent["message_id"], msg["id"], thread)
         for p in self.attachments(msg):
             try:

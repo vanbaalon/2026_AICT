@@ -47,6 +47,12 @@ class Bot:
                          reply_markup={"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]} if buttons else None,
                          link_preview_options={"is_disabled": True})
 
+    def send_rich(self, chat_id, markdown, reply_to=None, thread=None):
+        """A rich message (Bot API 10.1+): Markdown with $...$ / $$...$$ rendered as formulas, up to 32768 characters."""
+        return self.call("sendRichMessage", chat_id=chat_id, message_thread_id=thread,
+                         rich_message={"markdown": markdown[:32000]},
+                         reply_parameters={"message_id": reply_to, "allow_sending_without_reply": True} if reply_to else None)
+
     def upload(self, method, field, path, http_timeout=300, **params):
         """multipart/form-data upload of one file (sendDocument etc.)."""
         boundary = uuid.uuid4().hex

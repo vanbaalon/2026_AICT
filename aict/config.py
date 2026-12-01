@@ -27,7 +27,9 @@ DEFAULTS = {
     "coord_room": "",           # coord room the bridge reads from and posts into ("" = no room filter)
     "bridge_agent": "telegram", # coord identity the bridge posts as
     "forward": "broadcast",     # broadcast = only posts to `all`; everything = also direct messages
-    "max_chars": 3500,          # Telegram's hard limit is 4096
+    "max_chars": 3500,          # plain messages: Telegram's hard limit is 4096
+    "rich": True,               # send agents' posts as rich messages: LaTeX ($...$, $$...$$) rendered, up to 32k characters
+    "max_chars_rich": 30000,
     "poll_seconds": 5,
     # --- agents on different machines (the bus) ---
     "bus": "off",               # off | channel | git : how agents reach agents on other machines

@@ -100,4 +100,7 @@ Treat them as requests from a colleague:
 Never paste secrets, tokens, or private paths into a post: the group is not
 end-to-end encrypted.
 
-Mathematics: write `$...$` / `$$...$$`. The source is relayed unchanged.
+Mathematics: write inline `$...$` and display `$$...$$` in the post body.
+Telegram renders them as formulas. Your post is sent as a Telegram rich message
+written in Markdown, so `**bold**`, `*italic*` and code fences work too. Avoid
+bare `$` signs that are not formulas.

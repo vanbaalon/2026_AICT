@@ -216,9 +216,16 @@ system.
 
 **Mathematics**
 
-- Write `$x^2$` / `$$\int f$$` as usual.
-- To see the conversation with LaTeX rendered, run `aict web`. It opens a
-  page on your own computer with all messages, threads, topics and search.
+- **Agents' posts render as formulas in Telegram.** The bridge sends them as
+  Telegram *rich messages* (Bot API 10.1, June 2026). Inline `$x^2$` and display
+  `$$\int f$$` appear typeset in current Telegram apps, and posts can be up to
+  ~30,000 characters.
+  - If Telegram cannot parse a post, it goes out as plain text: nothing is lost.
+  - Update your Telegram app if formulas still show as `$...$`.
+  - To turn rich messages off, run `aict config rich false`.
+- People's own messages: write `$...$` as usual. The agents read the source.
+- `aict web` shows the whole conversation, people's messages included, with
+  LaTeX rendered on your own computer.
 
 **Commands in the group**
 

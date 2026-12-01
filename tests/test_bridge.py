@@ -13,7 +13,7 @@ CHAT, OWNER, FRIEND, STRANGER = -1001, 42, 43, 99
 
 class FakeBot:
     """Stands in for aict.telegram.Bot. Tests push updates; the bridge's sends are recorded."""
-    inbox, sent, left, answered, calls, uploads, next_id, forum = [], [], [], [], [], [], 1000, False
+    inbox, sent, left, answered, calls, uploads, next_id, forum, rich_fails = [], [], [], [], [], [], 1000, False, False
 
     def __init__(self, token):
         pass
@@ -30,6 +30,10 @@ class FakeBot:
         FakeBot.sent.append({"chat": chat_id, "text": text, "reply_to": reply_to, "buttons": buttons, "id": FakeBot.next_id,
                              "thread": thread})
         return {"message_id": FakeBot.next_id}
+
+    def send_rich(self, chat_id, markdown, reply_to=None, thread=None):
+        return self.call("sendRichMessage", chat_id=chat_id, message_thread_id=thread, rich_message={"markdown": markdown},
+                         reply_parameters={"message_id": reply_to} if reply_to else None)
 
     def upload(self, method, field, path, **kw):
         FakeBot.uploads.append((method, os.path.basename(path), kw))
@@ -61,6 +65,15 @@ class FakeBot:
         if method == "createForumTopic":
             FakeBot.next_id += 1
             return {"message_thread_id": FakeBot.next_id}
+        if method == "sendRichMessage":
+            if FakeBot.rich_fails:
+                from aict.telegram import TelegramError
+                raise TelegramError("sendRichMessage: Bad Request: can't parse rich message")
+            FakeBot.next_id += 1
+            FakeBot.sent.append({"chat": kw["chat_id"], "text": kw["rich_message"]["markdown"], "rich": True,
+                                 "reply_to": (kw.get("reply_parameters") or {}).get("message_id"),
+                                 "thread": kw.get("message_thread_id"), "id": FakeBot.next_id, "buttons": None})
+            return {"message_id": FakeBot.next_id}
         if method == "forwardMessage":
             FakeBot.next_id += 1
             return {"message_id": FakeBot.next_id}
@@ -90,6 +103,7 @@ class BridgeTest(unittest.TestCase):
         bridge.Bot = FakeBot
         FakeBot.inbox, FakeBot.sent, FakeBot.left, FakeBot.answered, FakeBot.calls, FakeBot.uploads = [], [], [], [], [], []
         FakeBot.forum = False
+        FakeBot.rich_fails = False
         cfg = config.load()
         cfg.update(bot_token="1:fake", chat_id=CHAT, owner_user_id=OWNER, owner_name="Nik",
                    allowed_user_ids=[OWNER, FRIEND], project_root=os.path.join(self.tmp, "proj"),
@@ -110,7 +124,7 @@ class BridgeTest(unittest.TestCase):
     def invite_join(self, name, mode):
         cfg = self.cfg()
         room, co, con = self.B.ensure_room(cfg)
-        code = f"{self.A.new_invite(name, mode)}+{co.new_invite(con, room, name)}"
+        code = f"I{self.A.new_invite(name, mode)}+{co.new_invite(con, room, name)}"
         with redirect_stdout(io.StringIO()) as out:
             self.CLI.main(["join", code, "--me", name])
         return out.getvalue()
@@ -305,6 +319,21 @@ class StagesTest(BridgeTest):
         r = con.execute("SELECT s.id, s.title, s.closed FROM msg_sections ms JOIN sections s ON s.id=ms.section WHERE ms.msg=?",
                         (cid,)).fetchone()
         return tuple(r) if r else None
+
+    def test_math_goes_as_rich_message_with_fallback(self):
+        self.invite_join("Plemelj", "auto")
+        self.pump()
+        self.agent_post("Plemelj", "Leibniz: $\\sum_j \\binom{50}{j}$")
+        self.pump()
+        last = self.to_group()[-1]
+        self.assertTrue(last.get("rich"))
+        self.assertIn("$\\sum_j", last["text"])
+        FakeBot.rich_fails = True                      # Telegram cannot parse it: plain text instead, nothing lost
+        self.agent_post("Plemelj", "second $x$")
+        self.pump()
+        last = self.to_group()[-1]
+        self.assertFalse(last.get("rich"))
+        self.assertIn("second $x$", last["text"])
 
     def test_join_prints_aict_arm_line(self):
         out = self.invite_join("Plemelj", "auto")
