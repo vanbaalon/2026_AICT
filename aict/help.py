@@ -169,6 +169,11 @@ class Helper:
             me_admin = any(a["user"]["id"] == bot["id"] for a in self.admin_bots())
             lines.append("- privacy mode: on" + (" (fine: the bot is an admin, so it sees every message)" if me_admin
                                                  else " ⚠ — BotFather → Group Privacy off, or make the bot an admin"))
+        if cfg.get("owner_user_id"):
+            try:
+                br.bot.call("sendChatAction", chat_id=cfg["owner_user_id"], action="typing")
+            except TelegramError:
+                lines.append(f"- ⚠ cannot send approval cards: the owner has not pressed Start in https://t.me/{bot['username']}")
         if bot.get("can_join_groups"):
             lines.append("- ⚠ BotFather → Allow Groups is still on (anyone could add this bot elsewhere)")
         return "\n".join(lines)

@@ -9,6 +9,15 @@ from . import __version__, access as A, bridge, config as C
 from .telegram import Bot, TelegramError
 
 
+def can_dm(bot, user_id):
+    """Can the bot write to this person (have they pressed Start)? A typing indicator is the quietest probe."""
+    try:
+        bot.call("sendChatAction", chat_id=user_id, action="typing")
+        return True
+    except TelegramError:
+        return False
+
+
 def clean_path(raw):
     """A path as people paste it: surrounding quotes, a trailing slash, ~ and backslash-escaped spaces are fine."""
     p = (raw or "").strip().strip("'\"").strip()
@@ -65,8 +74,29 @@ def cmd_setup(a):
         bot.send(cfg["chat_id"], f"✅ Paired with {cfg['machine']}. Owner: {bound['from'].get('first_name')}. "
                                  "The bot will ignore and leave every other group.")
         print(f"✓ paired with group {bound['chat'].get('title')!r}; you ({bound['from'].get('first_name')}) are the owner.")
-        print(f"\nFor approval buttons: open a private chat with @{me['username']} and press Start.\n"
-              f"Recommended: in @BotFather, /setjoingroups → @{me['username']} → Disable, so nobody can add it elsewhere.")
+        print(f"Recommended: in @BotFather, your bot's settings → Allow Groups → OFF, so nobody can add it elsewhere.")
+
+    if cfg.get("owner_user_id") and not can_dm(bot, cfg["owner_user_id"]):
+        print(f"\nONE-TO-ONE CHAT (needed for approvals). Telegram lets your bot write to you only after you press Start:\n\n"
+              f"    open  https://t.me/{me['username']}  and press START  (not the group, not the channel)\n\n"
+              f"Waiting up to {a.wait} s ...")
+        offset, deadline, ok = C.load_state().get("tg_offset"), time.time() + a.wait, False
+        while time.time() < deadline and not ok:
+            for u in bot.updates(offset=offset, timeout=10):
+                offset = u["update_id"] + 1
+                m = u.get("message") or {}
+                if m.get("chat", {}).get("type") == "private" and m.get("from", {}).get("id") == cfg["owner_user_id"]:
+                    ok = True
+            ok = ok or can_dm(bot, cfg["owner_user_id"])
+        C.save_state(dict(C.load_state(), tg_offset=offset))
+        if ok:
+            try:
+                bot.send(cfg["owner_user_id"], "✅ Approval requests will arrive here. /settings shows your switches.")
+            except TelegramError:
+                pass
+            print("✓ your bot can message you")
+        else:
+            print(f"⚠ not yet: press START in https://t.me/{me['username']} later; waiting approvals are sent then.")
 
     if a.bus:
         code = secrets.token_hex(3)
@@ -232,6 +262,13 @@ def cmd_check(a):
         print(f"✓ telegram: @{me['username']}; privacy mode {'OFF ✓' if priv else 'ON ✗ (disable in @BotFather, or make the bot a group admin)'}; "
               f"joining other groups {'ALLOWED ⚠ (BotFather /setjoingroups → Disable)' if me.get('can_join_groups') else 'disabled ✓'}")
         ok &= bool(priv)
+        if cfg.get("owner_user_id"):
+            if can_dm(bot, cfg["owner_user_id"]):
+                print("✓ the bot can message you (approval cards arrive in your one-to-one chat)")
+            else:
+                ok = False
+                print(f"✗ the bot cannot message you yet: open https://t.me/{me['username']} and press START "
+                      "(not the group); approvals wait until then")
         if cfg.get("chat_id"):
             ch = bot.call("getChat", chat_id=cfg["chat_id"])
             print(f"✓ paired group: {ch.get('title')} ({ch['type']})")

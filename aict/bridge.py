@@ -284,6 +284,8 @@ class Bridge:
                         self.repo.pull()
                     if self.github:
                         self.github.poll()
+                    if self.bus:
+                        self.bus.tidy()
                 C.save_state(self.st)
             except TelegramError as e:
                 self.log("telegram error:", e)

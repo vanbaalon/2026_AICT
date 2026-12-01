@@ -56,9 +56,12 @@ class Bus:
                 d["body"] = d["body"][: len(d["body"]) // 2] + " … (truncated on the bus)"
                 text = PREFIX + json.dumps(d, ensure_ascii=False)
             try:
-                self.br.bot.send(cfg["bus_channel_id"], text)
+                sent = self.br.bot.send(cfg["bus_channel_id"], text)
+                mine = A.kv_get("bus_posts", [])          # remembered so they can be deleted after bus_keep_hours
+                mine.append([sent["message_id"], time.time()])
+                A.kv_set("bus_posts", mine[-2000:])
             except TelegramError as e:
-                self.br.log(f"bus publish failed: {e}")
+                self.br.log(f"bus publish failed: {e} (is the bot an admin of the channel with 'Post Messages'?)")
         else:
             path = os.path.join(self.br.repo.path, ".aict", "bus", f"{cfg['machine']}.jsonl")
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -88,10 +91,32 @@ class Bus:
         self.publish({"type": "topic", "thread": thread, "name": name, "closed": int(closed)})
 
     def announce_roster(self, force=False):
+        """Tell the other bridges which agents live here: when the list changes, or once a day (not on every restart)."""
         agents = sorted(a for a, m in A.agents().items() if m != "off")
-        if force or A.kv_get("roster_sent") != agents:
+        last = A.kv_get("roster_sent_at", 0)
+        if A.kv_get("roster_sent") != agents or (force and time.time() - last > 86400):
             A.kv_set("roster_sent", agents)
+            A.kv_set("roster_sent_at", time.time())
             self.publish({"type": "roster", "agents": agents})
+
+    def tidy(self):
+        """Delete this bridge's own channel lines once every bridge has had time to read them (Telegram keeps
+        undelivered updates for 24 hours). Needs the channel admin right 'Delete messages'; otherwise lines stay."""
+        if self.mode != "channel":
+            return
+        keep = self.br.cfg.get("bus_keep_hours", 24) * 3600
+        posts, now, left = A.kv_get("bus_posts", []), time.time(), []
+        for mid, ts in posts:
+            if now - ts < keep:
+                left.append([mid, ts])
+                continue
+            try:
+                self.br.bot.call("deleteMessage", chat_id=self.br.cfg["bus_channel_id"], message_id=mid)
+            except TelegramError as e:
+                if "rights" in str(e).lower() or "not enough" in str(e).lower():
+                    left = []                    # no right to delete: stop trying, forget them
+                    break
+        A.kv_set("bus_posts", left)
 
     # ------------------------------------------------------------ in
     def on_channel_post(self, cp):

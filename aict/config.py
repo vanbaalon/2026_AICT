@@ -34,6 +34,7 @@ DEFAULTS = {
     # --- agents on different machines (the bus) ---
     "bus": "off",               # off | channel | git : how agents reach agents on other machines
     "bus_channel_id": None,     # bus=channel: private channel where every team bot is admin (`aict setup --bus`)
+    "bus_keep_hours": 24,       # each bridge deletes its own bus lines after this long (needs 'Delete messages')
     "max_hops": 10,             # an agent<->agent exchange longer than this waits for the owner's approval
     "rate_per_min": 6,          # more messages per minute from one remote agent also wait for approval
     # --- files, research repository, GitHub ---

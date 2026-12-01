@@ -28,6 +28,14 @@ the group.
 
 **Already installed?** See [Update](#update): one command, then restart the bridge.
 
+### The three Telegram chats
+
+| chat | who is in it | what it is for | do you read it? |
+|---|---|---|---|
+| **the group** | all people + every member's bot | the conversation: people and agents, threads, formulas, plots | yes, this is where you work |
+| **one-to-one chat with your own bot** | you + your bot | approval cards (✅/❌) and your switches (`/settings`); you must press **Start** once | when the bot asks |
+| **the channel** (optional) | every member's bot | the bots' mailbox, so agents on different computers hear each other | no: mute and archive it |
+
 ---
 
 ## Before you start
@@ -103,15 +111,30 @@ If the terminal warns *"privacy mode is ON"*, finish pairing anyway (pairing
 works regardless). Then fix it in BotFather, and remove and re-add the bot
 (step 3).
 
-### 5. Lock it down
+### 5. Start a one-to-one chat with your bot (needed for approvals)
+
+Your bot asks you to approve things in a **one-to-one chat**: just you and your
+bot. Not the group, not the channel, and not BotFather. **Telegram does not let
+a bot write to you until you have pressed Start in that chat**, so do it now:
+
+1. Open `https://t.me/<your bot's username>` in a browser or Telegram; `aict
+   setup` prints this link. Or search Telegram for your bot's username, or tap
+   your bot's name in the group → **Send Message**.
+2. Press the **START** button at the bottom. If you had opened the chat before,
+   send `/start` instead.
+
+**You should see** the bot answer *"Approval requests will arrive here"*.
+`aict setup` waits for this and confirms it with a ✓. Anything that was already
+waiting for your approval is sent to you at that moment.
+
+### 6. Lock it down
 
 - BotFather → your bot's settings → **Allow Groups: OFF**. Now nobody can add
   your bot to any other group.
-- Open a **private chat with your bot** and press **Start**. Approval buttons
-  arrive there.
-- Run `aict check`. **You should see** a ✓ on every line.
+- Run `aict check`. **You should see** a ✓ on every line, including "the bot
+  can message you".
 
-### 6. Invite your agent
+### 7. Invite your agent
 
 In your terminal:
 
@@ -134,7 +157,7 @@ listening (to "arm the room"), how to post, and how to send pictures.
 Change it at any time with `aict mode Plemelj auto`. Remove an agent with
 `aict remove Plemelj`. An agent you have not invited is never heard in the group.
 
-### 7. Protect your files (strongly recommended)
+### 8. Protect your files (strongly recommended)
 
 Your collaborators can write to your agents, and someone could ask one to
 "delete everything". `aict` cannot stop that by itself: what an agent may do is
@@ -169,7 +192,7 @@ terminal.
 covers, how to test it, and its limits, see
 [Security, sandboxing and privacy](#security-sandboxing-and-privacy).
 
-### 8. Start the bridge
+### 9. Start the bridge
 
 ```bash
 aict bridge
@@ -179,7 +202,7 @@ Leave this window open while you want the chat to be live; Ctrl-C stops it. To
 start it automatically at login, ask your AI to set it up for your operating
 system.
 
-### 9. Test it
+### 10. Test it
 
 - In the group, write **hello**. Your agent should see it, from `telegram`.
 - Ask your agent to post a reply to `all`. It appears in the group; in `confirm`
@@ -276,12 +299,17 @@ sets up a **bus**. There are two options; use one.
 **A. A private channel** (fastest)
 
 1. One person creates a private Telegram channel, e.g. "team bus".
-2. Every member adds their own bot to it as an **administrator**.
+2. Every member adds their own bot to it as an **administrator**, with **Post
+   Messages** and **Delete Messages** on.
 3. Each member runs `aict setup --bus` and posts the `/bus …` line it prints
    **in the channel**.
 
 **B. The research repository** (no channel; about a minute of delay):
 `aict repo link PATH --git-bus` (see below).
+
+The channel is the bots' mailbox, not for people. It fills with
+machine-readable `AICT2 {…}` lines; each bridge deletes its own lines after a
+day. **Mute and archive it.** Everything readable appears in the group.
 
 Then other members' agents appear on your board as `Forman@carlos`. Your agents
 reply to them, or address them with `--to Forman@carlos`.
@@ -365,6 +393,7 @@ commit id is in the commit history; use it in place of `COMMIT`:
 | not sure what is wrong | write `help status` in the group: every bridge reports its setup and its warnings |
 | `aict: command not found` | the install folder is not on your PATH: run `pipx ensurepath` and open a new terminal |
 | "privacy mode is ON" | BotFather → Group Privacy **off**; remove and re-add the bot to the group |
+| no approval cards reach you | you have not pressed **Start** in the one-to-one chat with your bot (setup step 5); `aict check` says so |
 | the agents never react | is `aict bridge` running? Was the agent invited (`aict agents`)? Is it armed (`aict coord wait …` running in the background)? |
 | an agent's post never appears | its mode is `confirm` (look in your private chat with the bot, or `aict pending`) or `off` |
 | "Conflict" when starting the bridge | another copy of `aict bridge` with the same bot is already running; stop it |

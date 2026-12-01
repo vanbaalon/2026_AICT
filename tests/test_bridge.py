@@ -490,6 +490,10 @@ class StagesTest(Harness):
         self.assertEqual(g["reply_to"], 4242)
         out = json.loads([s for s in FakeBot.sent if s["chat"] == -2002][-1]["text"][6:])
         self.assertEqual((out["reply"], out["hops"], out["to"]), ({"m": "carlos-mac", "id": 5}, 1, ["Forman@carlos"]))
+        # a restart does not re-announce an unchanged roster
+        rosters = len([s for s in FakeBot.sent if s["chat"] == -2002 and '"roster"' in s["text"]])
+        self.pump()
+        self.assertEqual(len([s for s in FakeBot.sent if s["chat"] == -2002 and '"roster"' in s["text"]]), rosters)
         # the same payload again is ignored; imports are never re-broadcast
         n = len(self.coord_log())
         self.pump(self.payload())

@@ -25,8 +25,10 @@ you technically could.
 5. **USER**: run `aict setup` in their own terminal. It is interactive: hidden
    token prompt, `/pair CODE` in the group, owner name, inbound mode.
 6. Run `aict check` and explain any ✗ to the user.
-7. **USER**: `/setjoingroups` → Disable in @BotFather; open a private chat with
-   the bot and press Start.
+7. **USER**: open `https://t.me/<bot username>` (the one-to-one chat with
+   their own bot; not the group, not the channel) and press **START**. Without
+   this, Telegram blocks every approval card. Then in @BotFather, set the bot's
+   **Allow Groups** to off.
 8. **USER**: `aict invite --agent <YourName> --post confirm` (or auto/off, as
    they prefer). They paste the printed line to you. Run it. That is step B.
 9. Protecting the user's files. Explain why this matters: collaborators can
