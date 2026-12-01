@@ -359,11 +359,12 @@ class Bridge:
         parent = A.coord_for(self.chat, parent_tg) if parent_tg and parent_tg != thread else None
         refs = self.save_files(m, label, thread) if any(k in m for k in FILE_KINDS) else []
         item = {"label": label, "text": text, "to": to, "reply_to": parent, "tg_msg": m["message_id"], "thread": thread,
-                "refs": refs}
+                "refs": refs, "uid": frm.get("id")}
         trusted = {int(x) for x in self.cfg.get("trusted_user_ids", [])} | {self.owner}
         if self.cfg["inbound"] == "confirm" and frm.get("id") not in trusted:
             pid = A.enqueue("in", item)
-            self.ask_owner(pid, f"Telegram → your agents ({to}), from {label}:\n{text}" + (f"\n📎 {', '.join(refs)}" if refs else ""))
+            self.ask_owner(pid, f"Telegram → your agents ({to}), from {label}:\n{text}" + (f"\n📎 {', '.join(refs)}" if refs else ""),
+                           trust=(label, frm.get("id")))
         else:
             self.deliver_inbound(item)
 
@@ -511,13 +512,15 @@ class Bridge:
         return sent
 
     # ------------------------------------------------------------ approvals
-    def ask_owner(self, pid, preview):
+    def ask_owner(self, pid, preview, trust=None):
         if not self.owner:
             self.log(f"approval #{pid} waiting: run `aict pending` / `aict approve {pid}`")
             return
         try:
-            m = self.bot.send(self.owner, f"Approve #{pid}?\n\n{preview}"[:3900],
-                              buttons=[("✅ Send", f"ap:{pid}"), ("❌ Drop", f"rj:{pid}")])
+            buttons = [("✅ Send", f"ap:{pid}"), ("❌ Drop", f"rj:{pid}")]
+            if trust and trust[1]:
+                buttons.append((f"✅ + always trust {trust[0]}"[:40], f"at:{pid}"))
+            m = self.bot.send(self.owner, f"Approve #{pid}?\n\n{preview}"[:3900], buttons=buttons)
             A.set_tg_msg(pid, m["message_id"])
         except TelegramError as e:
             self.log(f"cannot DM the owner ({e}); open a private chat with the bot and press Start. "
@@ -538,12 +541,28 @@ class Bridge:
 
     def handle_callback(self, cq):
         data = cq.get("data", "")
-        if cq["from"]["id"] != self.owner or data[:3] not in ("ap:", "rj:"):
+        if cq["from"]["id"] != self.owner or data[:3] not in ("ap:", "rj:", "at:", "st:"):
             self.bot.answer(cq["id"], "Only the owner can decide.")
             return
+        if data.startswith("st:"):                        # /settings toggles
+            self.apply_setting(data[3:])
+            self.bot.answer(cq["id"], "updated")
+            if cq.get("message"):
+                try:
+                    self.bot.call("editMessageText", chat_id=cq["message"]["chat"]["id"], message_id=cq["message"]["message_id"],
+                                  text=self.settings_text(), reply_markup={"inline_keyboard": self.settings_buttons()})
+                except TelegramError:
+                    pass
+            return
         pid = int(data[3:])
-        row = A.decide(pid, "approved" if data.startswith("ap:") else "rejected")
-        verdict = ("✅ approved" if data.startswith("ap:") else "❌ dropped") if row else "already decided"
+        row = A.decide(pid, "rejected" if data.startswith("rj:") else "approved")
+        verdict = {"ap": "✅ approved", "rj": "❌ dropped", "at": "✅ approved"}[data[:2]] if row else "already decided"
+        if row and data.startswith("at:"):
+            uid = json.loads(row["payload"]).get("uid")
+            if uid:
+                self.cfg["trusted_user_ids"] = sorted(set(self.cfg.get("trusted_user_ids", [])) | {uid})
+                C.save(self.cfg)
+                verdict += "; sender now trusted"
         self.bot.answer(cq["id"], verdict)
         if cq.get("message"):
             try:
@@ -551,6 +570,39 @@ class Bridge:
             except TelegramError:
                 pass
         self.log(f"owner: #{pid} {verdict}")
+
+    # ------------------------------------------------------------ owner settings from Telegram (private chat only)
+    def settings_text(self):
+        trusted = len(self.cfg.get("trusted_user_ids", []))
+        agents = A.agents()
+        return ("Your bridge on " + self.cfg["machine"] + "\n\n"
+                f"Inbound: {self.cfg['inbound']} — " + ("every message from collaborators and other machines' agents waits for your ✅"
+                                                        if self.cfg["inbound"] == "confirm" else "messages reach your agents at once")
+                + f"\nTrusted people (skip approval): {trusted}\n"
+                + "Agents (what reaches the group):\n" + ("\n".join(f"  {a}: {m}" for a, m in agents.items()) or "  none"))
+
+    def settings_buttons(self):
+        rows = [[("🔒 Approve every incoming message" if self.cfg["inbound"] == "auto" else "🔓 Let messages through without approval",
+                  "st:inbound:" + ("confirm" if self.cfg["inbound"] == "auto" else "auto"))]]
+        if self.cfg.get("trusted_user_ids"):
+            rows.append([("Forget all trusted people", "st:untrustall")])
+        for a, m in A.agents().items():
+            rows.append([(f"{a}: {x}" + (" ✓" if x == m else ""), f"st:mode:{a}:{x}") for x in ("auto", "confirm", "off")])
+        return [[{"text": t[:60], "callback_data": d[:64]} for t, d in row] for row in rows]
+
+    def apply_setting(self, spec):
+        parts = spec.split(":")
+        if parts[0] == "inbound" and parts[1] in ("auto", "confirm"):
+            self.cfg["inbound"] = parts[1]
+        elif parts[0] == "untrustall":
+            self.cfg["trusted_user_ids"] = []
+        elif parts[0] == "mode" and len(parts) == 3 and parts[2] in A.POST_MODES and parts[1] in A.agents():
+            A.set_mode(parts[1], parts[2])
+            return
+        else:
+            return
+        C.save(self.cfg)
+        self.log(f"owner changed a setting from Telegram: {spec}")
 
     # ------------------------------------------------------------ commands
     def handle_command(self, m, private=False):
@@ -564,6 +616,18 @@ class Bridge:
         is_owner = sender == self.owner
         mine = bool(target) or is_owner                    # unaddressed digests: only your own bot answers you
         reply = lambda text: self.bot.send(where, text[:4000], reply_to=m["message_id"], thread=thread)
+        if private and is_owner and cmd in ("/settings", "/inbound", "/mode"):
+            if cmd == "/inbound" and arg in ("auto", "confirm"):
+                self.apply_setting(f"inbound:{arg}")
+            elif cmd == "/mode":
+                bits = arg.split()
+                if len(bits) == 2 and bits[0] in A.agents() and bits[1] in A.POST_MODES:
+                    self.apply_setting(f"mode:{bits[0]}:{bits[1]}")
+                else:
+                    return reply("Usage: /mode AgentName auto|confirm|off")
+            self.bot.call("sendMessage", chat_id=where, text=self.settings_text(),
+                          reply_markup={"inline_keyboard": self.settings_buttons()})
+            return
         if cmd in ("/status", "/ping"):
             reply(f"✅ {self.cfg.get('owner_name') or ''} @ {self.cfg['machine']}: inbound={self.cfg['inbound']}, bus={self.cfg['bus']}; "
                   f"agents: {', '.join(f'{a} ({x})' for a, x in A.agents().items()) or 'none'}")
@@ -613,7 +677,8 @@ class Bridge:
                   "/poll Question | option | option — a poll; its result is recorded for the agents\n"
                   "/issue Title — a GitHub issue in the team repository\n"
                   "Owner: reply /allow or /deny to someone's message (may they reach your agents); /trust or /untrust "
-                  "(skip your approval with inbound=confirm); /pending lists items awaiting approval.")
+                  "(skip your approval with inbound=confirm); /pending lists items awaiting approval. "
+                  "In your private chat with the bot: /settings (buttons), /inbound confirm|auto, /mode Agent auto|confirm|off.")
 
     # ------------------------------------------------------------ polls
     def send_poll(self, arg, thread, reply):

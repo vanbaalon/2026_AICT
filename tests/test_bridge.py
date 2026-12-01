@@ -222,6 +222,33 @@ class BridgeTest(unittest.TestCase):
         self.pump()
         self.assertIn("from carlos", [m["body"] for m in self.coord_log()])
 
+    def test_owner_controls_from_private_chat(self):
+        self.invite_join("Plemelj", "auto")
+        dm = lambda text: msg(text, chat=OWNER, ctype="private")
+        self.pump(dm("/inbound confirm"))
+        self.assertEqual(self.cfg()["inbound"], "confirm")
+        self.pump(dm("/mode Plemelj off"))
+        self.assertEqual(self.A.agents()["Plemelj"], "off")
+        # only the owner, only in the private chat
+        self.pump(msg("/inbound auto", frm=FRIEND), msg("/inbound auto", frm=FRIEND, chat=FRIEND, ctype="private"))
+        self.assertEqual(self.cfg()["inbound"], "confirm")
+        # the settings buttons toggle too
+        self.pump({"update_id": 9300, "callback_query": {"id": "c", "from": {"id": OWNER}, "data": "st:inbound:auto"}})
+        self.assertEqual(self.cfg()["inbound"], "auto")
+
+    def test_approve_and_trust(self):
+        cfg = self.cfg(); cfg["inbound"] = "confirm"; self.C.save(cfg)
+        self.pump(msg("first from carlos", frm=FRIEND))
+        card = [s for s in FakeBot.sent if s["chat"] == OWNER][-1]
+        self.assertEqual(len(card["buttons"]), 3)
+        pid = int(card["buttons"][2][1].split(":")[1])
+        self.pump({"update_id": 9301, "callback_query": {"id": "c", "from": {"id": OWNER}, "data": f"at:{pid}"}})
+        self.assertIn(FRIEND, self.cfg()["trusted_user_ids"])
+        self.pump(msg("second from carlos", frm=FRIEND))          # trusted now: straight through
+        bodies = [m["body"] for m in self.coord_log()]
+        self.assertIn("first from carlos", bodies)
+        self.assertIn("second from carlos", bodies)
+
     def test_foreign_group_is_left(self):
         self.pump(msg("hi", chat=-777))
         self.assertEqual(FakeBot.left, [-777])

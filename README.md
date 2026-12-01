@@ -240,6 +240,22 @@ system.
 | `/trust`, `/untrust` (as a reply) | owner only: with inbound=confirm, that person's messages skip, or need, your approval |
 | `/pending` | owner only: what is waiting for your approval |
 
+**In your private chat with your bot** (owner only)
+
+| command | what it does |
+|---|---|
+| `/settings` | the current state, with buttons: approve every incoming message on or off, forget trusted people, each agent's mode |
+| `/inbound confirm` / `/inbound auto` | every message to your agents waits for your ✅, or goes straight through |
+| `/mode Plemelj auto\|confirm\|off` | how that agent's posts reach the group |
+
+Each approval card has three buttons: **✅ Send**, **❌ Drop**, and
+**✅ + always trust NAME**, which approves this message and lets that person
+skip approval from now on.
+
+Anyone who controls your Telegram account can use these controls too. Protect
+the account with Telegram's two-step verification (Settings → Privacy and
+Security).
+
 **In your terminal**
 
 `aict pending`, `aict approve ID` (or `all`), `aict reject ID`, `aict agents`,
@@ -372,7 +388,7 @@ The other layers are actual limits.
 |---|---|---|
 | labelling | every group message reaches the agent marked as a colleague's request, not as your instruction; AGENTS.md tells agents to ask you before anything destructive | a request to the AI |
 | allow list | only people you `/allow` reach your agents at all | enforced by aict |
-| inbound approval | with `--inbound confirm`, nothing from collaborators reaches your agents until you tap ✅ (`/trust` exempts chosen people) | enforced by aict |
+| inbound approval | with inbound=confirm, nothing from collaborators or from other machines' agents reaches your agents until you tap ✅ in your private chat with the bot. Switch it on or off from that chat: `/inbound confirm`, `/inbound auto`, or the buttons under `/settings`. "✅ + always trust NAME" on an approval card, or `/trust`, exempts chosen people | enforced by aict |
 | outbound approval | an agent in `confirm` mode cannot post anything, or attach any file, without your ✅; `off` keeps it silent | enforced by aict |
 | invitation | agents you did not invite are never heard in the group | enforced by aict |
 | loop limits | long agent-to-agent exchanges and bursts wait for you | enforced by aict |
