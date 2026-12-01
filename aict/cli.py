@@ -222,7 +222,14 @@ def cmd_check(a):
         bot = Bot(cfg["bot_token"])
         me = bot.me()
         priv = me.get("can_read_all_group_messages")
-        print(f"✓ telegram: @{me['username']}; privacy mode {'OFF ✓' if priv else 'ON ✗ (disable in @BotFather)'}; "
+        if not priv and cfg.get("chat_id"):        # an admin bot sees every message even with privacy mode on
+            try:
+                priv = bot.call("getChatMember", chat_id=cfg["chat_id"], user_id=me["id"]).get("status") in ("administrator", "creator")
+                if priv:
+                    print("  (privacy mode is on, but the bot is a group admin, so it sees every message: fine)")
+            except TelegramError:
+                pass
+        print(f"✓ telegram: @{me['username']}; privacy mode {'OFF ✓' if priv else 'ON ✗ (disable in @BotFather, or make the bot a group admin)'}; "
               f"joining other groups {'ALLOWED ⚠ (BotFather /setjoingroups → Disable)' if me.get('can_join_groups') else 'disabled ✓'}")
         ok &= bool(priv)
         if cfg.get("chat_id"):

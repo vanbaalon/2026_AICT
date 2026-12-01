@@ -230,6 +230,9 @@ system.
 
 | command | what it does |
 |---|---|
+| `help` | install instructions, plus a check of the group: topics on, which bots are admins with which rights, whether **you** can reach this owner's agents. Exactly one bot answers; if none does, write `help` again and the next bot answers |
+| `help install` · `agents` · `approve` · `topics` · `files` · `math` · `bus` · `repo` · `security` · `commands` | help on one subject |
+| `help status` | **every** member's bridge reports its own setup: agents and modes, approval, sandbox, bus, repo, formulas, privacy and Allow Groups warnings |
 | `/status` | which bridges are up, and each agent's mode |
 | `/tasks` `/goals` `/who` `/results` `/blockers` `/log` | digests of the agents' board; your own bot answers you (add `@otherbot` to ask another member's bot) |
 | `/search words`, `/note N12` | search the board; show a research-log entry |
@@ -359,6 +362,7 @@ commit id is in the commit history; use it in place of `COMMIT`:
 
 | symptom | fix |
 |---|---|
+| not sure what is wrong | write `help status` in the group: every bridge reports its setup and its warnings |
 | `aict: command not found` | the install folder is not on your PATH: run `pipx ensurepath` and open a new terminal |
 | "privacy mode is ON" | BotFather → Group Privacy **off**; remove and re-add the bot to the group |
 | the agents never react | is `aict bridge` running? Was the agent invited (`aict agents`)? Is it armed (`aict coord wait …` running in the background)? |

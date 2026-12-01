@@ -14,6 +14,7 @@ CHAT, OWNER, FRIEND, STRANGER = -1001, 42, 43, 99
 class FakeBot:
     """Stands in for aict.telegram.Bot. Tests push updates; the bridge's sends are recorded."""
     inbox, sent, left, answered, calls, uploads, next_id, forum, rich_fails = [], [], [], [], [], [], 1000, False, False
+    admins = []           # other bots that are group admins (this bot, id 1, is added by the tests that need it)
 
     def __init__(self, token):
         pass
@@ -74,6 +75,14 @@ class FakeBot:
                                  "reply_to": (kw.get("reply_parameters") or {}).get("message_id"),
                                  "thread": kw.get("message_thread_id"), "id": FakeBot.next_id, "buttons": None})
             return {"message_id": FakeBot.next_id}
+        if method == "getChatAdministrators":
+            return [{"user": {"id": i, "is_bot": True, "username": f"bot{i}"}, "can_manage_topics": True, "can_pin_messages": True}
+                    for i in FakeBot.admins]
+        if method == "getChatMember":
+            return {"status": "administrator" if 1 in FakeBot.admins else "member"}
+        if method == "sendPoll":
+            FakeBot.next_id += 1
+            return {"poll": {"id": "poll-1"}, "message_id": FakeBot.next_id}
         if method == "forwardMessage":
             FakeBot.next_id += 1
             return {"message_id": FakeBot.next_id}
@@ -92,7 +101,8 @@ def msg(text, frm=OWNER, chat=CHAT, reply_to=None, ctype="supergroup"):
     return {"update_id": _uid[0], "message": m}
 
 
-class BridgeTest(unittest.TestCase):
+class Harness(unittest.TestCase):
+    """A paired bridge on a throwaway board with a fake Telegram (no tests of its own)."""
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="aict-test-")
         os.environ.update(AICT_CONFIG=os.path.join(self.tmp, "cfg", "config.json"),
@@ -104,6 +114,7 @@ class BridgeTest(unittest.TestCase):
         FakeBot.inbox, FakeBot.sent, FakeBot.left, FakeBot.answered, FakeBot.calls, FakeBot.uploads = [], [], [], [], [], []
         FakeBot.forum = False
         FakeBot.rich_fails = False
+        FakeBot.admins = []
         cfg = config.load()
         cfg.update(bot_token="1:fake", chat_id=CHAT, owner_user_id=OWNER, owner_name="Nik",
                    allowed_user_ids=[OWNER, FRIEND], project_root=os.path.join(self.tmp, "proj"),
@@ -153,7 +164,8 @@ class BridgeTest(unittest.TestCase):
     def to_group(self):
         return [s for s in FakeBot.sent if s["chat"] == CHAT]
 
-    # tests
+
+class BridgeTest(Harness):
     def test_auto_agent_reaches_group_with_identity(self):
         self.invite_join("Plemelj", "auto")
         self.pump()                                  # first pass: start after existing history
@@ -338,7 +350,7 @@ class SafetyTest(unittest.TestCase):
         self.assertTrue(os.path.exists(path + ".bak-before-aict-guard"))
 
 
-class StagesTest(BridgeTest):
+class StagesTest(Harness):
     """Topics, pictures, edits, the bus between machines, arming."""
 
     def section_of(self, cid):

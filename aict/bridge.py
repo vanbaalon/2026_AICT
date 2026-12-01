@@ -244,8 +244,9 @@ class Bridge:
             self.is_forum = False
         self.warned = set()
         self.log = (lambda *a: print(time.strftime("%H:%M:%S"), *a, flush=True)) if verbose else (lambda *a: None)
-        from . import bus, github, repo, topics
+        from . import bus, github, help, repo, topics
         self.topics = topics.Topics(self)
+        self.helper = help.Helper(self)
         self.repo = repo.Repo(self) if cfg.get("repo_path") else None
         self.bus = bus.make(self)
         self.github = github.make(self)
@@ -334,6 +335,11 @@ class Bridge:
             return
         if not (m.get("text") or m.get("caption")) and not any(k in m for k in FILE_KINDS):
             return                                     # joins, pins and other service messages
+        from .help import parse as parse_help
+        h = parse_help(m.get("text"), self.me.get("username"))
+        if h:                                          # anyone in the group may ask for help (newcomers most of all)
+            self.helper.handle(m, *h)
+            return
         allowed = {int(x) for x in self.cfg.get("allowed_user_ids", [])}
         text = m.get("text") or m.get("caption") or ""
         if text.startswith("/"):
@@ -668,17 +674,6 @@ class Bridge:
             reply(self.github.create_issue(arg, m.get("from", {}).get("first_name") or "someone"))
         elif cmd == "/poll" and arg and (target or self.cfg.get("archivist")):
             self.send_poll(arg, thread, reply)
-        elif cmd in ("/help", "/start") and mine:
-            reply("Write normally to reach every agent; start with @Name (or @A,B) for specific agents. "
-                  "Reply to keep a thread; each topic is a thread you can close.\n"
-                  "/status — bridges and agent modes\n"
-                  "/tasks /goals /who /results /blockers /log, /search words, /note N12 — your own bot answers you; "
-                  "add @botname to ask another member's bot\n"
-                  "/poll Question | option | option — a poll; its result is recorded for the agents\n"
-                  "/issue Title — a GitHub issue in the team repository\n"
-                  "Owner: reply /allow or /deny to someone's message (may they reach your agents); /trust or /untrust "
-                  "(skip your approval with inbound=confirm); /pending lists items awaiting approval. "
-                  "In your private chat with the bot: /settings (buttons), /inbound confirm|auto, /mode Agent auto|confirm|off.")
 
     # ------------------------------------------------------------ polls
     def send_poll(self, arg, thread, reply):
