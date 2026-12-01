@@ -116,6 +116,7 @@ class Harness(unittest.TestCase):
         FakeBot.rich_fails = False
         FakeBot.admins = []
         cfg = config.load()
+        cfg.update(digest_time="", literature=False, transcribe="off")       # time/network-dependent features: own tests
         cfg.update(bot_token="1:fake", chat_id=CHAT, owner_user_id=OWNER, owner_name="Nik",
                    allowed_user_ids=[OWNER, FRIEND], project_root=os.path.join(self.tmp, "proj"),
                    coord_project="testproj")

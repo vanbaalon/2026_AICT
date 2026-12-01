@@ -47,6 +47,12 @@ DEFAULTS = {
     "github_repo": "",          # owner/name for GitHub notices and /issue (default: from the repo's origin)
     "slow_poll_seconds": 60,    # git pull / GitHub polling interval
     "results_topic": True,
+    "wrapup": True,             # closing a topic (by you) asks your agents for a summary + research-log entry
+    "digest_time": "18:00",     # local time of the daily digest of your agents' work ("" = none)
+    "transcribe": "auto",       # voice notes: auto (whisper / mlx_whisper if installed) | off | a command with {file}
+    "literature": True,         # arXiv / DOI links: fetch title + abstract for the agents, BibTeX into the repo
+    "quiet_hours": "",          # e.g. "22-7": agents' posts in these hours wait for your approval
+    "max_posts_per_hour": 30,   # an agent posting more than this per hour waits for approval (0 = no limit)
     "reactions": True,          # react on people's messages: 👀 when an agent has read it, 👌 when it has answered
     "read_reaction": "👀",
     "done_reaction": "👌",      # kind=result posts are also forwarded to a pinned "Results" topic

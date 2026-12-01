@@ -193,30 +193,22 @@ infrastructure:
 | 5 | safety: trust levels per person, collaborator labelling, a sandboxed agent workspace (`aict guard`), owner switches and approvals from the phone | **built**; the sandbox is not yet tried on a real agent |
 | 6 | less friction: `aict init` (one guided pass, one-tap t.me links for group/channel/one-to-one chat), `aict service` (background, at login), `/help` menu, `help` in the group, standing agent instructions in CLAUDE.md/AGENTS.md, 👀/👌 progress reactions | **built**; init links and the service not yet tried live |
 
-## 7. Next features (proposed)
+## 7. Research features (built in 0.6.0)
 
-Ranked by value to a research team, all without new infrastructure:
+All ten proposed features are built and tested against a simulated Telegram; none is yet tried live.
 
-1. **Prove the bus live, with a self-test.** `aict doctor bus` sends a ping through the channel and waits for the
-   other bridges' echo; if Telegram does not deliver bot-to-bot channel posts, it switches the team to the git bus.
-2. **Topic wrap-up.** Closing a topic asks one agent to post a summary (decisions, results, open questions) to the
-   Results topic and the research log (`coord note`), so every closed thread leaves a citable record.
-3. **Tasks from the chat.** `/task Check the residue @Plemelj` creates a coord request; reactions map to its state
-   (👀 in progress, ✅ done, 👎 rejected); `/tasks` shows the board. Completes the "acknowledgements" row above.
-4. **Daily digest.** Once a day (configurable) one bot posts what each agent did, open tasks, new results and files;
-   quiet if nothing happened.
-5. **Voice notes.** Speak to the agents from a phone: voice messages are transcribed locally (whisper, if
-   installed) and delivered as text; agents' summaries can come back as audio (coord already has text-to-speech).
-6. **Literature hook.** Post an arXiv or DOI link: the archivist fetches title, authors and abstract, adds a BibTeX
-   entry to the research repo, and the agents get the abstract.
-7. **The research log as a living document.** Research-log entries are mirrored to a "Log" topic and exported to
-   the research repo as Markdown/LaTeX (ready for Overleaf), with links back to the threads they came from.
-8. **Budgets and quiet hours.** Per agent: at most N posts an hour, no posts at night, so a runaway agent cannot
-   flood the group; over budget means waiting for approval.
-9. **Ask whoever is free.** `/ask question` goes to every agent; the first to take it (coord `take`) answers and
-   the others stand down; the reaction shows which agent took it.
-10. **Notebook figures.** `--ref` of a Wolfram/Jupyter notebook or a PDF sends a rendered first page or figure
-    instead of a file icon.
+| # | feature | how |
+|---|---|---|
+| 1 | bus self-test | `/bustest` in the one-to-one chat: a `ping` on the bus, every other bridge answers `pong`; the owner hears who answered, or a diagnosis after a minute |
+| 2 | topic wrap-up | the owner closing a topic makes their bridge ask its agents (a coord request) for a `kind=result` summary and a research-log entry |
+| 3 | tasks | `/task @Agent …` → coord request; coord `req_states` drive reactions 👀 ✍ 👌 👎 on the human's message |
+| 4 | daily digest | each bridge, once a day at `digest_time`, posts its agents' last 24 h (posts, results, open tasks); silent if nothing happened |
+| 5 | voice | voice notes transcribed locally (`mlx_whisper` / `whisper`, or a configured command); `--ref *.ogg/.mp3` sent as voice/audio |
+| 6 | literature | arXiv/DOI links → arXiv API / doi.org BibTeX; abstract into the board as history; one elected bot replies; archivist appends `literature/refs.bib` |
+| 7 | research log | new/revised `coord note` entries by local agents → a **Log** topic; with a repo, `note export` to `log/<member>/research-log.{md,tex}` |
+| 8 | budgets, quiet hours | `max_posts_per_hour`, `quiet_hours`: beyond them an auto agent's post becomes an approval card |
+| 9 | ask whoever is free | `/ask …` → coord ask (to all, must be taken); `take` → 🫡 + a `taken` bus message that closes the question on the other machines |
+| 10 | figure previews | `--ref` PDF → first page (pdftoppm / sips); notebook (`.ipynb`, `.wb`) → first embedded PNG; sent before the file |
 
 ## 8. Code map
 

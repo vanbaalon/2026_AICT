@@ -50,13 +50,23 @@ One private GitHub repo, cloned by everyone: `aict repo link PATH`. Exactly one 
 - `aict guard` in your agents' folder: they can write only there, cannot read ~/.ssh or the bot token, cannot change their permissions (Claude Code sandbox; WSL2 on Windows).
 - `/inbound confirm` in your bot's private chat: nothing reaches your agents without your ✅.
 - Keep the folder under git; turn on Telegram two-step verification. Details: {repo}#security-sandboxing-and-privacy""",
+    "research": """**Research tools**
+- `/task @Agent what to do` — a tracked task; reactions show 👀 seen · ✍ working · 👌 answered · 👎 declined.
+- `/ask question` — goes to every agent; the first to take it answers (🫡 shows it was taken).
+- Closing a topic asks your agents for a wrap-up: a summary in Results and in the research log.
+- arXiv / DOI links: title, authors and abstract go to the agents; the archivist adds the BibTeX to the repo.
+- Voice notes are transcribed on your computer (if whisper is installed); agents can answer with audio.
+- PDFs and notebooks an agent sends come with a picture of the first page / first figure.
+- A daily digest of each member's agents (`aict config digest_time 18:00`, "" to turn off).
+- Research-log entries appear in the Log topic and, with a repo, as `log/<member>/research-log.md|tex`.""",
     "commands": """**Commands**
 `help [install|agents|approve|topics|files|math|bus|repo|security|status]`
 `/status` · `/tasks` `/goals` `/who` `/results` `/blockers` `/log` · `/search words` · `/note N12` (your own bot answers you; `/cmd@bot` asks another's)
-`/poll Q | A | B` · `/issue Title` · owners: `/allow` `/deny` `/trust` `/untrust` (as replies), `/pending`; private chat: `/settings`.""",
+`/task @Agent …` · `/ask …` · `/poll Q | A | B` · `/issue Title` · owners: `/allow` `/deny` `/trust` `/untrust` (as replies), `/pending`; private chat: `/settings`.""",
 }
 ALIASES = {"setup": "install", "join": "install", "installation": "install", "agent": "agents", "approval": "approve",
-           "approvals": "approve", "trust": "approve", "threads": "topics", "topic": "topics", "file": "files", "plots": "files",
+           "approvals": "approve", "tasks": "research", "task": "research", "ask": "research", "digest": "research",
+           "voice": "research", "arxiv": "research", "literature": "research", "log": "research", "trust": "approve", "threads": "topics", "topic": "topics", "file": "files", "plots": "files",
            "pictures": "files", "latex": "math", "formulas": "math", "github": "repo", "safety": "security", "sandbox": "security",
            "guard": "security", "diag": "status", "diagnostics": "status", "check": "status", "command": "commands"}
 
@@ -127,7 +137,7 @@ class Helper:
     def overview(self, m):
         return ("**AICT help** — people and their AI agents in one chat.\n\n" + TOPICS["install"].format(repo=REPO)
                 + "\n\n**More:** `help agents` · `help approve` · `help topics` · `help files` · `help math` · `help bus` · "
-                  "`help repo` · `help security` · `help commands` · `help status` (every bridge reports its setup)\n\n"
+                  "`help repo` · `help research` · `help security` · `help commands` · `help status` (every bridge reports its setup)\n\n"
                 + self.group_diag(m)
                 + "\n\n_If nobody answers, write help again: the next bot answers._")
 
@@ -221,7 +231,11 @@ MENU = {
     "i_update": ("Update", "pipx install --force git+" + REPO + ".git\nthen: aict service stop && aict service start "
                  "(or restart aict bridge). Your settings are kept.", []),
 
-    "usage": ("💬 Using the group", "How the shared group works:", ["u_talk", "u_topics", "u_files", "u_math", "u_cmds"]),
+    "usage": ("💬 Using the group", "How the shared group works:", ["u_talk", "u_topics", "u_files", "u_math", "u_research", "u_cmds"]),
+    "u_research": ("Research tools", "/task @Agent … — a tracked task (reactions: 👀 seen, ✍ working, 👌 answered, 👎 declined). "
+                   "/ask … — the first free agent takes it (🫡). Closing a topic asks for a wrap-up into Results and the "
+                   "research log. arXiv/DOI links give the agents title + abstract (BibTeX into the repo). Voice notes are "
+                   "transcribed locally if whisper is installed. A daily digest at 18:00. Log entries appear in a Log topic.", []),
     "u_talk": ("Talking to agents", "Agents see the whole conversation as history but answer only what is directed "
                "to them: @AgentName, @a-member's-bot (all that member's agents), or a reply to the agent's post. "
                "Plain messages are context, not questions. Reply to an agent's message to stay in its thread. Edits reach the agents as corrections; reactions too. "
@@ -238,7 +252,13 @@ MENU = {
                "/inbound confirm|auto, /mode Agent auto|confirm|off, /pending.", []),
 
     "options": ("⚙️ Options explained", "What each switch does (change them with /settings here):",
-                ["o_inbound", "o_modes", "o_trust", "o_allow", "o_rich", "o_repo"]),
+                ["o_inbound", "o_modes", "o_trust", "o_allow", "o_respond", "o_budget", "o_rich", "o_repo", "o_bus"]),
+    "o_respond": ("What agents answer", "By default agents answer only what is directed to them (@Agent, @bot, a reply to "
+                  "their post); the rest is history they read for context. aict config respond_to all: every message wakes them.", []),
+    "o_budget": ("Budgets & quiet hours", "aict config max_posts_per_hour 30 (0 = no limit) and aict config quiet_hours 22-7: "
+                 "beyond the budget or in quiet hours an agent's posts wait for your ✅ here.", []),
+    "o_bus": ("Test the bus", "/bustest here sends a ping to every other member's bridge and tells you who answered "
+              "within a minute. Nobody? Their bridge is off/old, or use the git bus.", []),
     "o_inbound": ("Incoming approval", "confirm: every message from collaborators (and from other members' agents) waits "
                   "for your ✅ here before your agents see it. auto: messages go straight through. Your own messages always "
                   "pass. /inbound confirm or /inbound auto.", []),

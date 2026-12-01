@@ -259,6 +259,8 @@ class Bridge:
         from . import bus, github, help, repo, topics
         self.topics = topics.Topics(self)
         self.helper = help.Helper(self)
+        from .features import Features
+        self.features = Features(self)
         self.repo = repo.Repo(self) if cfg.get("repo_path") else None
         self.bus = bus.make(self)
         self.github = github.make(self)
@@ -291,6 +293,7 @@ class Bridge:
                         self.log("update failed:", e)
                 self.outbound()
                 self.mark_progress()
+                self.features.tick()
                 self.deliver_approved()
                 self.topics.sync_closed()
                 if self.bus:
@@ -304,6 +307,7 @@ class Bridge:
                         self.github.poll()
                     if self.bus:
                         self.bus.tidy()
+                    self.features.slow()
                 C.save_state(self.st)
             except TelegramError as e:
                 self.log("telegram error:", e)
@@ -415,6 +419,10 @@ class Bridge:
             directed = "all"
         to = directed or self.cfg["bridge_agent"]
         refs = self.save_files(m, label, thread) if any(k in m for k in FILE_KINDS) else []
+        if ("voice" in m or "audio" in m or "video_note" in m) and refs:
+            said = self.features.transcribe(refs[0])
+            text = (text + "\n\n" if text else "") + (f"🎙 voice note, transcribed: {said}" if said else
+                    "🎙 voice note (no speech-to-text tool on this computer: `pip install openai-whisper` to get transcripts)")
         item = {"label": label, "text": text, "to": to, "reply_to": parent, "tg_msg": m["message_id"], "thread": thread,
                 "refs": refs, "uid": frm.get("id")}
         trusted = {int(x) for x in self.cfg.get("trusted_user_ids", [])} | {self.owner}
@@ -423,7 +431,8 @@ class Bridge:
             self.ask_owner(pid, f"Telegram → your agents ({to}), from {label}:\n{text}" + (f"\n📎 {', '.join(refs)}" if refs else ""),
                            trust=(label, frm.get("id")))
         else:
-            self.deliver_inbound(item)
+            cid = self.deliver_inbound(item)
+            self.features.literature(text, cid, m["message_id"], thread, label)
 
     def coord_sender(self, cid):
         con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=30)
@@ -552,6 +561,12 @@ class Bridge:
             if mode == "off":
                 continue
             text = to_telegram(msg, self.cfg)
+            reason = self.features.hold_reason(msg["sender"]) if mode == "auto" else None
+            if reason:
+                pid = A.enqueue("out", {"text": text, "msg": msg})
+                self.ask_owner(pid, f"held: {reason}\n\n{text}")
+                self.log(f"coord #{msg['id']} from {msg['sender']} held: {reason}")
+                continue
             if mode == "confirm":
                 files = [os.path.basename(p) for p in self.attachments(msg)]
                 pid = A.enqueue("out", {"text": text, "msg": msg})
@@ -559,6 +574,7 @@ class Bridge:
                 self.log(f"coord #{msg['id']} from {msg['sender']} waits for approval (#{pid})")
                 continue
             self.send_coord_msg(msg, text)
+            self.features.count_post(msg["sender"])
             self.log(f"coord -> tg: #{msg['id']} {msg['sender']}: {msg['subject'][:60]}")
 
     def guess_parent(self, msg):
@@ -660,7 +676,15 @@ class Bridge:
         for p in self.attachments(msg):
             try:
                 size = os.path.getsize(p)
-                if os.path.splitext(p)[1].lower() in IMAGE_EXT and size <= 10 * 1024 * 1024:
+                ext = os.path.splitext(p)[1].lower()
+                if ext in (".ogg", ".oga", ".opus", ".mp3", ".m4a", ".wav", ".flac") and size <= 50 * 1024 * 1024:
+                    self.features.send_audio(p, sent["message_id"], thread)
+                    continue
+                prev = self.features.preview(p) if ext in (".pdf", ".ipynb", ".wb") else None
+                if prev:                                 # a look at the figure, then the file itself
+                    self.bot.upload("sendPhoto", "photo", prev, chat_id=self.chat, message_thread_id=thread,
+                                    reply_parameters={"message_id": sent["message_id"], "allow_sending_without_reply": True})
+                if ext in IMAGE_EXT and size <= 10 * 1024 * 1024:
                     self.bot.upload("sendPhoto", "photo", p, chat_id=self.chat, message_thread_id=thread,
                                     reply_parameters={"message_id": sent["message_id"], "allow_sending_without_reply": True})
                 elif size <= 50 * 1024 * 1024:
@@ -899,6 +923,12 @@ class Bridge:
         elif cmd == "/note" and mine and arg:
             p = run_coord(self.cfg, ["note", "show", arg], check=False)
             reply((p.stdout or p.stderr).strip()[-3900:] or "(no such entry)")
+        elif cmd == "/task" and arg and not private:
+            self.features.task(m, arg, m.get("from", {}).get("first_name") or "someone", reply)
+        elif cmd == "/ask" and arg and not private:
+            self.features.ask(m, arg, m.get("from", {}).get("first_name") or "someone", reply)
+        elif cmd == "/bustest" and is_owner:
+            self.features.bustest_start(reply)
         elif cmd == "/issue" and self.github and arg and (target or self.cfg.get("archivist")):
             reply(self.github.create_issue(arg, m.get("from", {}).get("first_name") or "someone"))
         elif cmd == "/poll" and arg and (target or self.cfg.get("archivist")):

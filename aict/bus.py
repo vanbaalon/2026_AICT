@@ -168,6 +168,10 @@ class Bus:
             self.br.topics.import_topic(d["thread"], d.get("name"), d.get("closed"))
         elif t == "msg":
             self.import_msg(d)
+        elif t in ("ping", "pong"):
+            self.br.features.on_bus(d)
+        elif t == "taken":
+            self.br.features.on_taken(d)
 
     def add_members(self, rslug, agents):
         co, con = self.br.co, self.br.con

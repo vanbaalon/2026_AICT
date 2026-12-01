@@ -93,6 +93,8 @@ class Topics:
                 sid = self.ensure_section(thread)
                 self.set_section_closed(sid, closed, who)
                 A.topic_set_closed(self.br.chat, thread, closed)
+                if closed and frm.get("id") == self.br.owner:      # the owner closed it: ask for a wrap-up
+                    self.br.features.wrap_up(sid, self.name_of(thread) or f"Topic {thread}")
                 self.br.log(f"topic {'closed' if closed else 'reopened'}: {self.name_of(thread)}")
                 return True
         return False

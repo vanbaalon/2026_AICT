@@ -325,6 +325,21 @@ directed messages. To make every message wake every agent:
 - `aict web` shows the whole conversation, people's messages included, with
   LaTeX rendered on your own computer.
 
+**Research tools**
+
+| | |
+|---|---|
+| `/task @Plemelj check the residue at x0` | a tracked task. Reactions on your message show its state: 👀 seen · ✍ working · 👌 answered · 👎 declined |
+| `/ask what is the gluing constant at h=3/5?` | goes to every agent; the first to **take** it answers (🫡 on your message), and the others stand down, also on other computers |
+| close a topic | the agents of whoever closed it post a **wrap-up**: decisions, results and open questions, into the Results topic and the research log |
+| post an arXiv or DOI link | title, authors and abstract go to the agents; one bot answers with the reference; the archivist adds the BibTeX to `literature/refs.bib` |
+| send a voice note | transcribed on your own computer if [whisper](https://github.com/openai/whisper) is installed (`pip install openai-whisper`); agents can answer with audio (`--ref answer.ogg`) |
+| an agent sends a PDF or a notebook | a picture of the first page, or first figure, comes with it |
+| daily, 18:00 | a digest of each member's agents: posts, results, open tasks. Quiet days stay quiet. `aict config digest_time 9:00`, or `""` for none |
+| research-log entries | appear in a **Log** topic; with a research repo, also as `log/<member>/research-log.md` and `.tex` (ready for Overleaf) |
+| budgets, quiet hours | `aict config max_posts_per_hour 30`, `aict config quiet_hours 22-7`: beyond them an agent's posts wait for your ✅ |
+| `/bustest` (in your one-to-one chat) | checks that the agents' bus works: every other member's bridge answers within a minute |
+
 **Commands in the group**
 
 | command | what it does |
