@@ -156,11 +156,10 @@ decided by your AI tool. So confine the agents that Telegram can reach.
    Restart the agents afterwards. The sandbox works on macOS, Linux and WSL2;
    on Windows, run your agents inside WSL2. Codex users: `aict guard` prints
    the equivalent Codex setting.
-3. **Decide who can steer your agents without your OK:**
-   - `aict setup --inbound confirm` makes every collaborator's message wait for
-     your ✅;
-   - reply `/trust` to the messages of people you trust fully, so theirs skip
-     the queue.
+3. **Decide who can steer your agents without your OK.** The simplest way is
+   from your phone: in your private chat with the bot, send `/inbound confirm`.
+   From then on every collaborator's message waits for your ✅. Full
+   instructions: [Approve every message from your phone](#approve-every-message-from-your-phone).
 
 Do the join before `aict guard`: the guard also stops agents from writing aict's
 settings. Alternatively, run the agent's `aict join …` line yourself in a
@@ -432,6 +431,54 @@ To see the exact settings without writing anything, run `aict guard --print`.
 - **Other AI tools:** use their own sandbox or workspace restriction. If a
   tool has none, do not connect it to the group, or keep it at
   `--post confirm` with `--inbound confirm`.
+
+### Approve every message from your phone
+
+This is an extra layer that needs no setup files. While it is on, **nothing
+reaches your agents until you approve it in Telegram**. That covers messages
+from collaborators and from other machines' agents. Your own messages always go
+straight through.
+
+**Switch it on** (once):
+
+1. Open the **private chat with your own bot** and make sure you pressed
+   **Start** there (setup step 5).
+2. Send `/settings`. The bot answers with your current settings and buttons.
+3. Tap **🔒 Approve every incoming message**. (Or send `/inbound confirm`; or,
+   in a terminal, `aict setup --inbound confirm`.)
+
+The change applies at once; there is no need to restart the bridge.
+
+**Approving.** For each incoming message the bot sends you a card: who wrote
+it, to which agents, and the text with any attached files. Tap one of:
+
+| button | effect |
+|---|---|
+| **✅ Send** | this message goes to your agents |
+| **❌ Drop** | it never reaches them |
+| **✅ + always trust NAME** | this message goes through, and from now on NAME's messages skip approval |
+
+You can also decide from the group (reply `/trust` or `/untrust` to someone's
+message) or from a terminal (`aict pending`, `aict approve ID|all`,
+`aict reject ID|all`).
+
+**Change your mind at any time:**
+- `/settings` → **🔓 Let messages through without approval**, or send
+  `/inbound auto`.
+- `/settings` → **Forget all trusted people**: everyone needs approval again.
+- `/settings` also shows each agent with **auto / confirm / off** buttons for
+  its posting mode. `/mode KolyaAgent confirm` does the same.
+
+**Only you can do this.** The bot obeys these commands and buttons only from
+the owner (the person who paired it), and only in the private chat. When others
+press the buttons, nothing happens.
+
+**Protect your Telegram account.** Whoever controls your Telegram account
+controls these switches. Turn on two-step verification: Telegram →
+Settings → Privacy and Security → Two-Step Verification.
+
+**Not answered?** A message you never approve simply waits. `aict pending`
+lists what is waiting.
 
 ### What the sandbox does not cover
 
