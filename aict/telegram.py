@@ -40,11 +40,12 @@ class Bot:
                          allowed_updates=["message", "edited_message", "channel_post", "callback_query",
                                           "my_chat_member", "message_reaction", "poll"])
 
-    def send(self, chat_id, text, reply_to=None, buttons=None, thread=None):
-        """buttons: list of (label, callback_data) shown as one row of inline buttons; thread: forum topic id."""
+    def send(self, chat_id, text, reply_to=None, buttons=None, thread=None, more_rows=None):
+        """buttons: (label, callback_data) pairs on one row; more_rows: further rows of such pairs; thread: forum topic id."""
+        rows = ([buttons] if buttons else []) + list(more_rows or [])
         return self.call("sendMessage", chat_id=chat_id, text=text[:4096], message_thread_id=thread,
                          reply_parameters={"message_id": reply_to, "allow_sending_without_reply": True} if reply_to else None,
-                         reply_markup={"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]} if buttons else None,
+                         reply_markup={"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in r] for r in rows]} if rows else None,
                          link_preview_options={"is_disabled": True})
 
     def send_rich(self, chat_id, markdown, reply_to=None, thread=None):

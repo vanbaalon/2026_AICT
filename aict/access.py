@@ -12,7 +12,7 @@ Modes, chosen by the human who owns the machine:
   (config key       confirm  each one waits for the owner's approval
    "inbound")
 """
-import hashlib, hmac, json, os, secrets, sqlite3, sys
+import hashlib, hmac, json, os, secrets, sqlite3, sys, time
 from datetime import datetime, timezone
 
 from . import config as C
@@ -219,3 +219,34 @@ def kv_get(k, default=None):
 
 def kv_set(k, v):
     db().execute("INSERT OR REPLACE INTO kv(k,v) VALUES(?,?)", (k, json.dumps(v)))
+
+
+# ---------------------------------------------------------------- time-limited grants ("trust Paul for 1 h")
+def grant(key, seconds):
+    g = {k: v for k, v in kv_get("grants", {}).items() if v > time.time()}
+    g[key] = time.time() + seconds
+    kv_set("grants", g)
+
+
+def granted(key):
+    return kv_get("grants", {}).get(key, 0) > time.time()
+
+
+def grants():
+    """Active grants: {key: seconds left}."""
+    now = time.time()
+    return {k: v - now for k, v in kv_get("grants", {}).items() if v > now}
+
+
+def parse_duration(text):
+    """'30m', '1h', '2 h', '1d', '90' (minutes) -> seconds, or None."""
+    import re
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([mhd]?)\w*\s*", text or "")
+    if not m:
+        return None
+    n, unit = float(m.group(1)), m.group(2) or "m"
+    return int(n * {"m": 60, "h": 3600, "d": 86400}[unit])
+
+
+def human(seconds):
+    return f"{int(seconds // 3600)} h {int(seconds % 3600 // 60)} min" if seconds >= 3600 else f"{max(1, int(seconds // 60))} min"

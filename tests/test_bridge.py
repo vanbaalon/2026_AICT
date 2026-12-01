@@ -26,10 +26,10 @@ class FakeBot:
         out, FakeBot.inbox = FakeBot.inbox, []
         return out
 
-    def send(self, chat_id, text, reply_to=None, buttons=None, thread=None):
+    def send(self, chat_id, text, reply_to=None, buttons=None, thread=None, more_rows=None):
         FakeBot.next_id += 1
         FakeBot.sent.append({"chat": chat_id, "text": text, "reply_to": reply_to, "buttons": buttons, "id": FakeBot.next_id,
-                             "thread": thread})
+                             "thread": thread, "more": more_rows or []})
         return {"message_id": FakeBot.next_id}
 
     def send_rich(self, chat_id, markdown, reply_to=None, thread=None):

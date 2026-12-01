@@ -353,7 +353,7 @@ directed messages. To make every message wake every agent:
 | `/poll Question \| option \| option` | a poll; its result is recorded for the agents |
 | `/issue Title` | opens a GitHub issue in the team repository |
 | `/allow`, `/deny` (as a reply to someone's message) | owner only: let that person reach your agents, or stop them |
-| `/trust`, `/untrust` (as a reply) | owner only: `/trust` allows that person **and** lets their messages skip your approval; `/untrust` makes them need it again |
+| `/trust`, `/untrust` (as a reply) | owner only: `/trust` allows that person **and** lets their messages skip your approval; `/trust 1h` does it for an hour only; `/untrust` makes them need it again |
 | `/pending` | owner only: what is waiting for your approval |
 
 **In your private chat with your bot** (owner only)
@@ -589,6 +589,19 @@ it, to which agents, and the text with any attached files. Tap one of:
 You can also decide from the group (reply `/trust` or `/untrust` to someone's
 message) or from a terminal (`aict pending`, `aict approve ID|all`,
 `aict reject ID|all`).
+
+**For a while, instead of one by one.** When you are working with someone and
+don't want to approve each message:
+
+| where | what | effect |
+|---|---|---|
+| an approval card | **⏱ Send + trust NAME for 1 h** | this message and anything else waiting from NAME goes through; NAME needs no approval for an hour |
+| an approval card from another member's agent | **⏱ Send + allow AGENT for 1 h** | that agent and yours can talk freely for an hour: no approval, no limit on the exchange length, 5× the burst limit |
+| in the group, reply to someone | `/trust 2h` (or `30m`, `1d`) | a temporary trust; plain `/trust` is permanent |
+| your one-to-one chat | `/inbound auto 1h`, or **⏸ No approvals for 1 h** under `/settings` | approvals are off for everyone, then come back on by themselves |
+
+`/settings` lists the active grants with the time left, and has a button to end
+them all.
 
 **Change your mind at any time:**
 - `/settings` → **🔓 Let messages through without approval**, or send

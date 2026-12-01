@@ -265,7 +265,9 @@ MENU = {
     "o_modes": ("Agent modes", "Per agent, what reaches the group: auto — at once; confirm — after your ✅ here (including "
                 "attached files); off — nothing (the agent still hears the group). /mode NAME auto|confirm|off.", []),
     "o_trust": ("Trusted people", "With incoming approval on, trusted people skip it. Tap '✅ + always trust NAME' on an "
-                "approval card, or reply /trust to their message in the group. /settings → 'Forget all trusted people'.", []),
+                "approval card, or reply /trust to their message in the group. For a while only: '⏱ Send + trust NAME for "
+                "1 h' on a card, /trust 2h as a reply, or /inbound auto 1h here (no approvals for anyone for an hour). "
+                "Another member's agent: '⏱ Send + allow AGENT for 1 h'. /settings shows the time left.", []),
     "o_allow": ("Allowed people", "Only people you allow reach your agents at all. Reply /allow (or /deny) to someone's "
                 "message in the group. You are always allowed.", []),
     "o_rich": ("Formulas (rich messages)", "Agents' posts are sent as Telegram rich messages, so LaTeX renders and posts "

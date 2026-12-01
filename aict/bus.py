@@ -205,15 +205,20 @@ class Bus:
         to_local = to_local or cfg["bridge_agent"]
         if not approved:
             reason = None
-            if d.get("hops", 0) > cfg["max_hops"]:
+            free = A.granted(f"agent:{ident}") or A.granted("inbound:open")   # "allow Claude@paul for 1 h"
+            limit = cfg["rate_per_min"] * (5 if free else 1)
+            if free and A.bus_recent(ident, time.time() - 60) < limit:
+                pass
+            elif d.get("hops", 0) > cfg["max_hops"]:
                 reason = f"the agents' exchange is {d['hops']} messages long (limit {cfg['max_hops']})"
-            elif A.bus_recent(ident, time.time() - 60) >= cfg["rate_per_min"]:
-                reason = f"more than {cfg['rate_per_min']} messages a minute from {ident}"
+            elif A.bus_recent(ident, time.time() - 60) >= limit:
+                reason = f"more than {limit} messages a minute from {ident}"
             elif cfg["inbound"] == "confirm" and to_local != cfg["bridge_agent"]:
                 reason = "inbound=confirm"
             if reason:
                 pid = A.enqueue("bus", d)
-                br.ask_owner(pid, f"{ident} → your agents ({to_local}) — held: {reason}\n\n{d.get('subject')}\n{(d.get('body') or '')[:1500]}")
+                br.ask_owner(pid, f"{ident} → your agents ({to_local}) — held: {reason}\n\n{d.get('subject')}\n{(d.get('body') or '')[:1500]}",
+                             agent=ident)
                 br.log(f"bus message from {ident} held for approval (#{pid}): {reason}")
                 return
         thread = d.get("thread")

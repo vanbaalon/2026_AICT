@@ -149,3 +149,60 @@ class FeaturesTest(Harness):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TimedTrustTest(Harness):
+    def setUp(self):
+        super().setUp()
+        cfg = self.cfg(); cfg["inbound"] = "confirm"; self.C.save(cfg)
+
+    def cards(self):
+        return [s for s in FakeBot.sent if s["chat"] == OWNER and s.get("buttons")]
+
+    def cq(self, data, uid=9950):
+        return {"update_id": uid, "callback_query": {"id": "c", "from": {"id": OWNER}, "data": data}}
+
+    def expire_all(self):
+        self.A.kv_set("grants", {k: 1 for k in self.A.kv_get("grants", {})})
+
+    def test_trust_for_an_hour_from_the_card(self):
+        self.pump(msg("@aict_test_bot one", frm=FRIEND), msg("@aict_test_bot two", frm=FRIEND))
+        card = self.cards()[0]
+        t1 = card["more"][0][0][1]
+        self.assertTrue(t1.startswith("t1:"))
+        self.pump(self.cq(t1))
+        bodies = [m["body"] for m in self.coord_log()]
+        self.assertIn("one", bodies); self.assertIn("two", bodies)          # both waiting messages went through
+        self.pump(msg("@aict_test_bot three", frm=FRIEND))
+        self.assertIn("three", [m["body"] for m in self.coord_log()])       # and the next one needs no card
+        self.expire_all()
+        self.pump(msg("@aict_test_bot four", frm=FRIEND))
+        self.assertNotIn("four", [m["body"] for m in self.coord_log()])     # an hour later: approval again
+
+    def test_trust_with_duration_by_reply_and_pause(self):
+        u = msg("/trust 2h")
+        u["message"]["reply_to_message"] = {"message_id": 1, "from": {"id": FRIEND, "first_name": "Carlos", "is_bot": False}}
+        self.pump(u)
+        self.assertTrue(self.A.granted(f"user:{FRIEND}"))
+        self.assertNotIn(FRIEND, self.cfg().get("trusted_user_ids", []))     # temporary, not permanent
+        self.pump(msg("/inbound auto 1h", chat=OWNER, ctype="private"))
+        self.assertTrue(self.A.granted("inbound:open"))
+        self.assertEqual(self.cfg()["inbound"], "confirm")                   # switches back by itself
+
+    def test_allow_another_members_agent_for_an_hour(self):
+        cfg = self.cfg(); cfg.update(bus="channel", bus_channel_id=-2002, inbound="auto"); self.C.save(cfg)
+        self.invite_join("Plemelj", "auto")
+
+        def post(i, hops):
+            d = {"v": 2, "type": "msg", "machine": "carlos-mac", "slug": "carlos", "owner": "Carlos", "id": 70 + i,
+                 "sender": "Forman", "to": ["Plemelj@nik"], "kind": "info", "subject": f"step {i}", "summary": "s",
+                 "body": f"b{i}", "reply": None, "hops": hops, "tg": None, "thread": None, "tname": None, "refs": []}
+            return {"update_id": 9960 + i, "channel_post": {"chat": {"id": -2002, "type": "channel"}, "text": "AICT2 " + json.dumps(d)}}
+        self.pump(post(0, 50))                                               # a long exchange: held
+        card = self.cards()[-1]
+        b1 = card["more"][-1][0][1]
+        self.assertTrue(b1.startswith("b1:"))
+        self.pump(self.cq(b1))
+        self.pump(post(1, 51), post(2, 52))                                  # allowed for an hour: straight through
+        got = [m["subject"] for m in self.coord_log() if m["sender"] == "Forman@carlos"]
+        self.assertEqual(got, ["step 0", "step 1", "step 2"])
