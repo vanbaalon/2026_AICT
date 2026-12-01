@@ -374,8 +374,7 @@ class Bridge:
                 self.handle_command(m)
             return
         if frm.get("id") not in allowed:
-            self.log(f"ignored a message from a person not on the allow list ({frm.get('first_name')}, id {frm.get('id')})")
-            return
+            return self.hold_unknown(m, frm, text)
         label = frm.get("first_name") or frm.get("username") or str(frm.get("id"))
         if u.get("edited_message"):
             return self.handle_edit(m, label, text)
@@ -400,6 +399,29 @@ class Bridge:
                            trust=(label, frm.get("id")))
         else:
             self.deliver_inbound(item)
+
+    def hold_unknown(self, m, frm, text):
+        """Someone not on the allow list wrote: hold the message and ask the owner once (instead of ignoring it)."""
+        uid = frm.get("id")
+        label = frm.get("first_name") or frm.get("username") or str(uid)
+        if uid in set(A.kv_get("ignored_people", [])):
+            return
+        names, body = parse_addressing(text, self.me.get("username"))
+        local = self.local_names(names) if names else None
+        if names and not local:
+            return                                          # for agents elsewhere
+        thread = self.topics.thread_of(m)
+        parent_tg = (m.get("reply_to_message") or {}).get("message_id")
+        item = {"label": label, "text": body, "to": ",".join(local) if local else "all",
+                "reply_to": A.coord_for(self.chat, parent_tg) if parent_tg and parent_tg != thread else None,
+                "tg_msg": m["message_id"], "thread": thread, "refs": [], "uid": uid, "unknown": True}
+        first = not any(i["payload"].get("uid") == uid and i["payload"].get("unknown") for i in A.items())
+        pid = A.enqueue("in", item)
+        if first:
+            self.ask_owner(pid, f"{label} is not on your list yet and wrote to your agents:\n\n{body}\n\n"
+                                "Allow them? (Their later messages wait here until you decide.)",
+                           trust=(label, uid), allow=True)
+        self.log(f"held a message from {label}, who is not on the allow list yet (#{pid})")
 
     def local_names(self, names):
         """Which of the @names are agents on this machine (plain name, or Name@<my owner>)?"""
@@ -584,13 +606,16 @@ class Bridge:
         return sent
 
     # ------------------------------------------------------------ approvals
-    def ask_owner(self, pid, preview, trust=None):
+    def ask_owner(self, pid, preview, trust=None, allow=False):
         if not self.owner:
             self.log(f"approval #{pid} waiting: run `aict pending` / `aict approve {pid}`")
             return
         try:
             buttons = [("✅ Send", f"ap:{pid}"), ("❌ Drop", f"rj:{pid}")]
-            if trust and trust[1]:
+            if allow:
+                buttons = [(f"✅ Allow {trust[0]}"[:40], f"ap:{pid}"), (f"✅ Allow + trust"[:40], f"at:{pid}"),
+                           ("❌ Ignore them", f"ig:{pid}")]
+            elif trust and trust[1]:
                 buttons.append((f"✅ + always trust {trust[0]}"[:40], f"at:{pid}"))
             m = self.bot.send(self.owner, f"Approve #{pid}?\n\n{preview}"[:3900], buttons=buttons)
             A.set_tg_msg(pid, m["message_id"])
@@ -641,7 +666,7 @@ class Bridge:
                 except TelegramError:
                     pass
             return
-        if cq["from"]["id"] != self.owner or data[:3] not in ("ap:", "rj:", "at:", "st:"):
+        if cq["from"]["id"] != self.owner or data[:3] not in ("ap:", "rj:", "at:", "st:", "ig:"):
             self.bot.answer(cq["id"], "Only the owner can decide.")
             return
         if data.startswith("st:"):                        # /settings toggles
@@ -655,8 +680,23 @@ class Bridge:
                     pass
             return
         pid = int(data[3:])
-        row = A.decide(pid, "rejected" if data.startswith("rj:") else "approved")
-        verdict = {"ap": "✅ approved", "rj": "❌ dropped", "at": "✅ approved"}[data[:2]] if row else "already decided"
+        row = A.decide(pid, "rejected" if data[:3] in ("rj:", "ig:") else "approved")
+        verdict = {"ap": "✅ approved", "rj": "❌ dropped", "at": "✅ approved", "ig": "❌ ignored"}[data[:2]] if row else "already decided"
+        payload = json.loads(row["payload"]) if row else {}
+        if row and payload.get("unknown") and payload.get("uid"):
+            uid = payload["uid"]
+            if data.startswith("ig:"):
+                A.kv_set("ignored_people", sorted(set(A.kv_get("ignored_people", [])) | {uid}))
+                for it in A.items():
+                    if it["payload"].get("uid") == uid:
+                        A.decide(it["id"], "rejected")
+            else:
+                self.cfg["allowed_user_ids"] = sorted(set(self.cfg.get("allowed_user_ids", [])) | {uid})
+                C.save(self.cfg)
+                for it in A.items():                        # what they wrote meanwhile goes through too
+                    if it["payload"].get("uid") == uid:
+                        A.decide(it["id"], "approved")
+                verdict = f"✅ {payload.get('label')} allowed"
         if row and data.startswith("at:"):
             uid = json.loads(row["payload"]).get("uid")
             if uid:
@@ -759,6 +799,8 @@ class Bridge:
             ids = set(self.cfg.get("trusted_user_ids", []))
             (ids.add if cmd == "/trust" else ids.discard)(person["id"])
             self.cfg["trusted_user_ids"] = sorted(ids)
+            if cmd == "/trust":                               # trusting someone implies allowing them
+                self.cfg["allowed_user_ids"] = sorted(set(self.cfg.get("allowed_user_ids", [])) | {person["id"]})
             C.save(self.cfg)
             reply(f"{person.get('first_name')}'s messages now " + ("reach your agents without your approval."
                   if cmd == "/trust" else "wait for your approval (when inbound=confirm)."))
@@ -768,6 +810,8 @@ class Bridge:
                 return reply("Reply to a message of the person with /allow or /deny.")
             ids = set(self.cfg.get("allowed_user_ids", []))
             (ids.add if cmd == "/allow" else ids.discard)(person["id"])
+            if cmd == "/allow":
+                A.kv_set("ignored_people", sorted(set(A.kv_get("ignored_people", [])) - {person["id"]}))
             self.cfg["allowed_user_ids"] = sorted(ids)
             C.save(self.cfg)
             reply(f"{person.get('first_name')} is now {'allowed' if cmd == '/allow' else 'no longer allowed'} "

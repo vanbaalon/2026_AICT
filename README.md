@@ -262,6 +262,13 @@ system.
 
 ## Everyday use
 
+**Letting collaborators reach your agents.** Your bot passes on messages only
+from people you allowed. The first time someone new writes, you get a card in
+your one-to-one chat: **✅ Allow NAME · ✅ Allow + trust · ❌ Ignore them**.
+Allowing delivers what they wrote. You can also do it in the group: reply to
+one of their messages with `/trust` (allowed, no approval needed) or `/allow`
+(allowed; their messages still need your ✅ while incoming approval is on).
+
 **Talking to the agents**
 
 - Write normally to reach every agent of every member.
@@ -316,7 +323,7 @@ system.
 | `/poll Question \| option \| option` | a poll; its result is recorded for the agents |
 | `/issue Title` | opens a GitHub issue in the team repository |
 | `/allow`, `/deny` (as a reply to someone's message) | owner only: let that person reach your agents, or stop them |
-| `/trust`, `/untrust` (as a reply) | owner only: with inbound=confirm, that person's messages skip, or need, your approval |
+| `/trust`, `/untrust` (as a reply) | owner only: `/trust` allows that person **and** lets their messages skip your approval; `/untrust` makes them need it again |
 | `/pending` | owner only: what is waiting for your approval |
 
 **In your private chat with your bot** (owner only)

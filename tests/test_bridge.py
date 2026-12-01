@@ -223,6 +223,30 @@ class BridgeTest(Harness):
         self.assertEqual([m["recipients"] for m in mine], [["all"], ["Plemelj"]])
         self.assertFalse(any("let me in" in m["body"] for m in log))
 
+    def test_unknown_person_is_held_and_offered(self):
+        self.pump(msg("hello, I am new", frm=STRANGER), msg("second message", frm=STRANGER))
+        bodies = [m["body"] for m in self.coord_log()]
+        self.assertNotIn("hello, I am new", bodies)                      # held, not delivered
+        cards = [s for s in FakeBot.sent if s["chat"] == OWNER and s.get("buttons")]
+        self.assertEqual(len(cards), 1)                                  # one card, not one per message
+        self.assertIn("not on your list", cards[0]["text"])
+        pid = int(cards[0]["buttons"][0][1].split(":")[1])
+        self.pump({"update_id": 9900, "callback_query": {"id": "c", "from": {"id": OWNER}, "data": f"ap:{pid}"}})
+        self.assertIn(STRANGER, self.cfg()["allowed_user_ids"])
+        bodies = [m["body"] for m in self.coord_log()]
+        self.assertIn("hello, I am new", bodies)
+        self.assertIn("second message", bodies)
+
+    def test_ignored_person_stays_ignored(self):
+        self.pump(msg("spam", frm=STRANGER))
+        card = [s for s in FakeBot.sent if s["chat"] == OWNER and s.get("buttons")][-1]
+        pid = int(card["buttons"][2][1].split(":")[1])
+        self.pump({"update_id": 9901, "callback_query": {"id": "c", "from": {"id": OWNER}, "data": f"ig:{pid}"}})
+        n = len([s for s in FakeBot.sent if s["chat"] == OWNER])
+        self.pump(msg("more spam", frm=STRANGER))
+        self.assertEqual(len([s for s in FakeBot.sent if s["chat"] == OWNER]), n)   # no new card
+        self.assertFalse(any("spam" in m["body"] for m in self.coord_log()))
+
     def test_own_bot_handle_is_dropped(self):
         self.pump(msg("@aict_test_bot what were the notations?"))
         self.assertTrue(any(m["body"] == "what were the notations?" and m["recipients"] == ["all"] for m in self.coord_log()))
