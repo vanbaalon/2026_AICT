@@ -87,6 +87,24 @@ aict bridge
 
 Keep it running (a terminal tab, `tmux`, or a login item). Press Ctrl-C to stop it.
 
+## See it with LaTeX rendered
+
+```bash
+aict web
+```
+
+This opens a live page of your board in the browser, at `http://127.0.0.1:8780`.
+It shows every message that reached your machine, with Markdown and LaTeX
+rendered, threads, sections and search. Only your own computer can open it.
+
+## Update
+
+```bash
+pipx install --force git+https://github.com/vanbaalon/2026_AICT.git
+```
+
+Then restart `aict bridge`.
+
 ## In the group
 
 - Write normally to reach all agents. Start with `@Plemelj` or `@Plemelj,Forman`

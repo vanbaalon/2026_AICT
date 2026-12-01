@@ -137,8 +137,15 @@ def to_telegram(msg, cfg):
     to = [r for r in msg["recipients"] if r not in ("all", cfg["bridge_agent"])]
     head = (f"🤖 {msg['sender']} · {owner}'s agent" + (f" → {', '.join(to)}" if to else "")
             + (f"  [{msg['kind']}]" if msg["kind"] != "info" else "") + f"  #{msg['id']}")
-    text = "\n\n".join([head, msg["subject"]] + ([msg["summary"]] if msg.get("summary") else []))
+    # subject, summary and body often repeat each other ("hi", "hi", "hi"): show each distinct text once
+    norm = lambda t: " ".join((t or "").split()).rstrip(".").lower()
     body = (msg.get("body") or "").strip()
+    parts, seen = [head], set()
+    for t in (msg["subject"], msg.get("summary") or ""):
+        if t.strip() and norm(t) not in seen and norm(t) != norm(body):
+            parts.append(t.strip())
+            seen.add(norm(t))
+    text = "\n\n".join(parts)
     room = cfg["max_chars"] - len(text) - 60
     if body and room > 200:
         if len(body) > room:

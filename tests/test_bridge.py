@@ -119,6 +119,16 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(len(g), 1)
         self.assertTrue(g[0]["text"].startswith("🤖 Plemelj · Nik's agent"), g[0]["text"])
 
+    def test_repeated_text_shown_once(self):
+        m = {"id": 2, "sender": "KolyaAgent", "recipients": ["all"], "kind": "info",
+             "subject": "hi", "summary": "hi", "body": "hi"}
+        text = self.B.to_telegram(m, self.cfg())
+        self.assertEqual(text.count("hi"), 1, text)
+        m.update(subject="Normalisation", summary="Fixed the factor.", body="Details $x^2$.")
+        text = self.B.to_telegram(m, self.cfg())
+        for part in ("Normalisation", "Fixed the factor.", "Details $x^2$."):
+            self.assertIn(part, text)
+
     def test_uninvited_and_off_never_leave(self):
         self.invite_join("Quiet", "off")
         self.pump()

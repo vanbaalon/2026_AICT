@@ -208,6 +208,25 @@ def cmd_send(a):
     print("sent")
 
 
+def cmd_web(a):
+    """coord's live web view of this machine's board (LaTeX, threads, sections, search), on this computer only."""
+    import webbrowser
+    cfg = C.load()
+    env = bridge.coord_env(cfg)
+    env.pop("COORD_AGENT", None)
+    web = os.path.join(os.path.dirname(bridge.coord_script(cfg)), "web.py")
+    url = f"http://127.0.0.1:{a.port}/"
+    print(f"web view of your board: {url}  (Ctrl-C to stop; only this computer can open it)")
+    if not a.no_browser:
+        threading_timer = __import__("threading").Timer(1.5, lambda: webbrowser.open(url))
+        threading_timer.daemon = True
+        threading_timer.start()
+    try:
+        sys.exit(subprocess.call([sys.executable, web, "--port", str(a.port), "--host", "127.0.0.1"], env=env))
+    except KeyboardInterrupt:
+        pass
+
+
 def cmd_coord(a):
     cfg = C.load()
     args = a.args[1:] if a.args[:1] == ["--"] else a.args
@@ -255,6 +274,10 @@ def main(argv=None):
     s.set_defaults(fn=cmd_bridge)
     s = sub.add_parser("send", help="post one line to the group"); s.add_argument("text", help="text, or - for stdin")
     s.set_defaults(fn=cmd_send)
+    s = sub.add_parser("web", help="open the live web view of your board (LaTeX rendered, threads, search)")
+    s.add_argument("--port", type=int, default=8780)
+    s.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
+    s.set_defaults(fn=cmd_web)
     s = sub.add_parser("coord", help="run the coord board tool (e.g. `aict coord inbox --me NAME`)")
     s.add_argument("args", nargs=argparse.REMAINDER)
     s.set_defaults(fn=cmd_coord)
