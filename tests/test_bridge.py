@@ -399,6 +399,22 @@ class StagesTest(Harness):
         self.assertFalse(last.get("rich"))
         self.assertIn("second $x$", last["text"])
 
+    def test_join_writes_standing_instructions(self):
+        self.invite_join("Plemelj", "auto")
+        root = self.cfg()["project_root"]
+        for f in ("CLAUDE.md", "AGENTS.md"):
+            t = open(os.path.join(root, f)).read()
+            self.assertIn("aict coord wait --me Plemelj", t)
+        # the user's own text survives, and a second write replaces the section instead of duplicating it
+        with open(os.path.join(root, "CLAUDE.md"), "a") as fh:
+            fh.write("\nMy own notes.\n")
+        from aict import brief
+        brief.write(root, ["Plemelj", "Forman"], "Nik")
+        t = open(os.path.join(root, "CLAUDE.md")).read()
+        self.assertEqual(t.count("<!-- aict:start -->"), 1)
+        self.assertIn("My own notes.", t)
+        self.assertIn("Plemelj, Forman", t)
+
     def test_join_prints_aict_arm_line(self):
         out = self.invite_join("Plemelj", "auto")
         self.assertIn("aict coord wait --me Plemelj", out)

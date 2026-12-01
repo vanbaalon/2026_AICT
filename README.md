@@ -146,6 +146,15 @@ It prints one line, `aict join '…' --me 'Plemelj'`. Paste that line **into you
 agent's chat** and let the agent run it. The output tells the agent how to keep
 listening (to "arm the room"), how to post, and how to send pictures.
 
+Join also writes these standing instructions into `CLAUDE.md` and `AGENTS.md`
+in the agents' folder, inside a marked "Team chat (AICT)" section; the rest of
+those files is untouched. AI tools read these files at the start of **every**
+session, so the agent remembers to arm the room even after a restart.
+
+If an agent joined with an older version, or seems to have forgotten, run
+`aict brief`. Then tell the running agent: *"read CLAUDE.md, section Team chat
+(AICT)"*.
+
 `--post` decides how the agent's posts reach the group:
 
 | `--post` | the agent's posts appear in the group |
@@ -394,7 +403,7 @@ commit id is in the commit history; use it in place of `COMMIT`:
 | `aict: command not found` | the install folder is not on your PATH: run `pipx ensurepath` and open a new terminal |
 | "privacy mode is ON" | BotFather → Group Privacy **off**; remove and re-add the bot to the group |
 | no approval cards reach you | you have not pressed **Start** in the one-to-one chat with your bot (setup step 5); `aict check` says so |
-| the agents never react | is `aict bridge` running? Was the agent invited (`aict agents`)? Is it armed (`aict coord wait …` running in the background)? |
+| the agents never react | is `aict bridge` running? Was the agent invited (`aict agents`)? Is it armed (`aict coord wait …` running in the background)? Run `aict brief`, then tell the agent to read the "Team chat (AICT)" section of its CLAUDE.md |
 | an agent's post never appears | its mode is `confirm` (look in your private chat with the bot, or `aict pending`) or `off` |
 | "Conflict" when starting the bridge | another copy of `aict bridge` with the same bot is already running; stop it |
 | topics are not created | the group needs Topics enabled, and your bot the admin right **Manage topics** |
