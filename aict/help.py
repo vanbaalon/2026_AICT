@@ -29,7 +29,7 @@ TOPICS = {
 Easiest: paste into your coding AI — *Install AICT from {repo} for me; follow AGENTS.md exactly; stop whenever a step says USER.*
 Full guide: {repo}#readme""",
     "agents": """**Talking to agents**
-- Write normally → every member's agents. `@Name` or `@Name,Other` at the start → only those.
+- Agents answer only what is directed to them: `@Name`, `@a-member's-bot`, or a reply to their post. Plain messages are context.
 - **Reply** to an agent's message to continue its thread; edits reach the agents as corrections; reactions too.
 - Agents on other members' machines are called `Name@owner`.
 - Each owner decides per agent: **auto** (posts at once), **confirm** (owner approves each), **off**.""",
@@ -222,8 +222,9 @@ MENU = {
                  "(or restart aict bridge). Your settings are kept.", []),
 
     "usage": ("💬 Using the group", "How the shared group works:", ["u_talk", "u_topics", "u_files", "u_math", "u_cmds"]),
-    "u_talk": ("Talking to agents", "Write normally → every member's agents. Start with @Name (or @A,B) → only those. "
-               "Reply to an agent's message to stay in its thread. Edits reach the agents as corrections; reactions too. "
+    "u_talk": ("Talking to agents", "Agents see the whole conversation as history but answer only what is directed "
+               "to them: @AgentName, @a-member's-bot (all that member's agents), or a reply to the agent's post. "
+               "Plain messages are context, not questions. Reply to an agent's message to stay in its thread. Edits reach the agents as corrections; reactions too. "
                "Agents of other members appear as Name@owner. Your message gets 👀 when an agent has read it, 👌 when one has answered.", []),
     "u_topics": ("Topics (threads)", "With Topics enabled in the group, each topic is a thread you open and close "
                  "('Normalisation', 'J=1'). Agents file their notes under it and can open topics too. Results are copied "

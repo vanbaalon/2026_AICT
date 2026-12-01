@@ -207,6 +207,16 @@ def post_to_coord(cfg, sender_label, text, to="all", reply_to=None, chat=None, t
     return cid
 
 
+def mentions_handle(text, bot_username):
+    """Does the message start by addressing this bot (@handle among the leading @words)?"""
+    for w in (text or "").split():
+        if not w.startswith("@"):
+            return False
+        if any(n.strip().lstrip("@").rstrip(":,").lower() == (bot_username or "").lower() for n in w.split(",")):
+            return True
+    return False
+
+
 def parse_addressing(text, bot_username):
     """'@Plemelj, @Forman do X' -> (['Plemelj','Forman'], 'do X'); the bot's own @handle is dropped."""
     words, names = text.split(), []
@@ -265,6 +275,11 @@ class Bridge:
             self.resend_cards()
         except TelegramError:
             pass
+        folder = self.cfg.get("project_root")
+        if folder and os.path.isdir(folder) and A.agents():     # keep the agents' standing instructions current
+            from . import brief
+            for w in brief.write(folder, sorted(A.agents()), self.cfg.get("owner_name") or self.cfg["machine"]):
+                self.log(f"updated the agents' instructions in {w}")
         while True:
             try:
                 for u in self.bot.updates(offset=self.offset, timeout=0 if once else self.cfg["poll_seconds"]):
@@ -378,27 +393,45 @@ class Bridge:
         label = frm.get("first_name") or frm.get("username") or str(frm.get("id"))
         if u.get("edited_message"):
             return self.handle_edit(m, label, text)
+        raw = text
         names, text = parse_addressing(text, self.me.get("username"))
-        to = "all"
-        if names:
-            local = self.local_names(names)
-            if not local:          # addressed to agents on other machines: their own bridges deliver it
-                self.log(f"message for {names} is not for an agent on this machine")
-                return
-            to = ",".join(local)
+        to_me = mentions_handle(raw, self.me.get("username"))       # "@fishnets4d_bot ..." = to all my agents
         thread = self.topics.thread_of(m)
         parent_tg = (m.get("reply_to_message") or {}).get("message_id")
         parent = A.coord_for(self.chat, parent_tg) if parent_tg and parent_tg != thread else None
+        # Who should act on it? Directed: @Agent, @my-bot, or a reply to one of my agents' posts.
+        # Everything else is history: stored (agents can read it) but it wakes nobody.
+        directed = None
+        if names:
+            local = self.local_names(names)
+            directed = ",".join(local) if local else None
+        if not directed and to_me:
+            directed = "all"
+        if not directed and parent:
+            author = self.coord_sender(parent)
+            if author and author in A.agents():
+                directed = author
+        if not directed and self.cfg.get("respond_to", "directed") == "all" and not names:
+            directed = "all"
+        to = directed or self.cfg["bridge_agent"]
         refs = self.save_files(m, label, thread) if any(k in m for k in FILE_KINDS) else []
         item = {"label": label, "text": text, "to": to, "reply_to": parent, "tg_msg": m["message_id"], "thread": thread,
                 "refs": refs, "uid": frm.get("id")}
         trusted = {int(x) for x in self.cfg.get("trusted_user_ids", [])} | {self.owner}
-        if self.cfg["inbound"] == "confirm" and frm.get("id") not in trusted:
+        if directed and self.cfg["inbound"] == "confirm" and frm.get("id") not in trusted:   # history needs no approval
             pid = A.enqueue("in", item)
             self.ask_owner(pid, f"Telegram → your agents ({to}), from {label}:\n{text}" + (f"\n📎 {', '.join(refs)}" if refs else ""),
                            trust=(label, frm.get("id")))
         else:
             self.deliver_inbound(item)
+
+    def coord_sender(self, cid):
+        con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=30)
+        try:
+            r = con.execute("SELECT sender FROM messages WHERE id=?", (cid,)).fetchone()
+            return r[0] if r else None
+        finally:
+            con.close()
 
     def hold_unknown(self, m, frm, text):
         """Someone not on the allow list wrote: hold the message and ask the owner once (instead of ignoring it)."""
@@ -408,11 +441,13 @@ class Bridge:
             return
         names, body = parse_addressing(text, self.me.get("username"))
         local = self.local_names(names) if names else None
-        if names and not local:
+        if names and not local and not mentions_handle(text, self.me.get("username")):
             return                                          # for agents elsewhere
         thread = self.topics.thread_of(m)
         parent_tg = (m.get("reply_to_message") or {}).get("message_id")
-        item = {"label": label, "text": body, "to": ",".join(local) if local else "all",
+        item = {"label": label, "text": body,
+                "to": ",".join(local) if local else ("all" if mentions_handle(text, self.me.get("username"))
+                                                    or self.cfg.get("respond_to") == "all" else self.cfg["bridge_agent"]),
                 "reply_to": A.coord_for(self.chat, parent_tg) if parent_tg and parent_tg != thread else None,
                 "tg_msg": m["message_id"], "thread": thread, "refs": [], "uid": uid, "unknown": True}
         first = not any(i["payload"].get("uid") == uid and i["payload"].get("unknown") for i in A.items())
@@ -437,7 +472,14 @@ class Bridge:
 
     def deliver_inbound(self, it):
         section = self.topics.section_for_thread(it.get("thread"))
-        cid = post_to_coord(self.cfg, it["label"], it["text"], to=it["to"], reply_to=it.get("reply_to"), chat=self.chat,
+        text = it["text"]
+        if it.get("refs"):                       # say it in the body: an agent only sees a picture if it opens the file
+            notes = []
+            for r in it["refs"]:
+                kind = "picture" if os.path.splitext(r)[1].lower() in IMAGE_EXT else "file"
+                notes.append(f"📎 {it['label']} sent a {kind}, saved at: {r}\n   Open this file to {'look at' if kind == 'picture' else 'read'} it.")
+            text = (text + "\n\n" if text else "") + "\n".join(notes)
+        cid = post_to_coord(self.cfg, it["label"], text, to=it["to"], reply_to=it.get("reply_to"), chat=self.chat,
                             tg_msg=it.get("tg_msg"), thread=it.get("thread"), section=section, refs=it.get("refs") or ())
         self.log(f"tg -> coord ({it['label']} -> {it['to']}): #{cid}")
         return cid
@@ -519,6 +561,26 @@ class Bridge:
             self.send_coord_msg(msg, text)
             self.log(f"coord -> tg: #{msg['id']} {msg['sender']}: {msg['subject'][:60]}")
 
+    def guess_parent(self, msg):
+        """The most recent people's message this agent has read and nobody has answered yet (last 30 min), or None."""
+        con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=30)
+        try:
+            rows = con.execute(
+                "SELECT m.id FROM messages m JOIN reads r ON r.msg=m.id AND r.agent=? "
+                "WHERE m.sender=? AND m.id<? AND m.ts>=datetime(?, '-30 minutes') "
+                "AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.reply_to=m.id AND a.sender<>?) "
+                "ORDER BY m.id DESC LIMIT 5",
+                (msg["sender"], self.cfg["bridge_agent"], msg["id"], msg["ts"], self.cfg["bridge_agent"])).fetchall()
+        except sqlite3.OperationalError:
+            return None
+        finally:
+            con.close()
+        taken = A.kv_get("guessed_answers", {})
+        for (mid,) in rows:
+            if str(mid) not in taken:
+                return mid
+        return None
+
     def mark_progress(self):
         """Show people what their message's fate is: 👀 once a local agent has read it, 👌 once one has answered."""
         if not self.cfg.get("reactions", True) or not os.path.exists(self.db):
@@ -538,6 +600,7 @@ class Bridge:
             return
         finally:
             con.close()
+        done |= {int(k) for k in A.kv_get("guessed_answers", {}) if int(k) > floor}
         changed = False
         for cid in sorted(read | done):
             want = "done" if cid in done else "read"
@@ -573,6 +636,13 @@ class Bridge:
     def send_coord_msg(self, msg, text):
         """Send to the group (in the right topic, as a reply to its parent), attach files, publish on the bus."""
         parent_tg, thread = (A.tg_and_thread_for(self.chat, msg["reply_to"]) if msg.get("reply_to") else (None, None))
+        if not msg.get("reply_to"):                   # the agent forgot --reply-to: answer the question it just read
+            guess = self.guess_parent(msg)
+            if guess:
+                parent_tg, thread = A.tg_and_thread_for(self.chat, guess)
+                answered = A.kv_get("guessed_answers", {})
+                answered[str(guess)] = msg["id"]
+                A.kv_set("guessed_answers", dict(list(answered.items())[-500:]))
         if thread is None and not parent_tg:
             thread = self.topics.thread_for_section(msg)
         sent = None

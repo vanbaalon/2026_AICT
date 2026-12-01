@@ -78,7 +78,7 @@ class ArchivistTest(RepoHarness):
         self.assertTrue(stored[0].endswith("notes.pdf"))
         self.assertTrue(any(s["text"].startswith("📎 stored in the research repository") for s in self.to_group()))
         # the agents get the local copy as a ref
-        m = [m for m in self.coord_log() if m["body"] == "notes for J=1"][0]
+        m = [m for m in self.coord_log() if m["body"].startswith("notes for J=1")][0]
         self.assertTrue(os.path.isfile((m["refs"] if isinstance(m["refs"], list) else json.loads(m["refs"]))[0]))
 
 
@@ -316,7 +316,7 @@ class ProgressReactionTest(Harness):
     def test_seen_then_answered(self):
         self.invite_join("Plemelj", "auto")
         self.pump()
-        u = msg("what are the notations in the 2D Baxter paper?")
+        u = msg("@Plemelj what are the notations in the 2D Baxter paper?")
         tg = u["message"]["message_id"]
         self.pump(u)
         self.assertEqual(self.reactions(), [])                 # nobody has read it yet
@@ -329,3 +329,21 @@ class ProgressReactionTest(Harness):
         self.assertEqual(self.reactions(), [(tg, "👀"), (tg, "👌")])
         self.pump()                                             # nothing repeated
         self.assertEqual(len(self.reactions()), 2)
+
+
+class ReplyGuessTest(Harness):
+    def test_forgotten_reply_to_is_guessed(self):
+        self.invite_join("Plemelj", "auto")
+        self.pump()
+        u = msg("@Plemelj what were the notations?")
+        tg = u["message"]["message_id"]
+        self.pump(u)
+        self.B.run_coord(self.cfg(), ["inbox"], agent="Plemelj")
+        self.agent_post("Plemelj", "the notations are ...")        # no --reply-to
+        self.pump()
+        self.assertEqual(self.to_group()[-1]["reply_to"], tg)
+        self.assertIn((tg, "👌"), [(kw["message_id"], kw["reaction"][0]["emoji"]) for m, kw in FakeBot.calls
+                                   if m == "setMessageReaction"])
+        self.agent_post("Plemelj", "and one more thought")          # nothing left unanswered: a plain post
+        self.pump()
+        self.assertIsNone(self.to_group()[-1]["reply_to"])

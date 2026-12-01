@@ -182,12 +182,6 @@ class Bus:
         self.add_members(d["slug"], [d["sender"]])
         # recipients on this machine
         to = d.get("to") or ["all"]
-        if "all" in to:
-            to_local = "all"
-        else:
-            local = br.local_names(to)
-            to_local = ",".join(local) if local else cfg["bridge_agent"]      # not for my agents: history only
-        # parent
         parent = None
         if d.get("reply"):
             if d["reply"]["m"] == cfg["machine"]:
@@ -195,6 +189,16 @@ class Bus:
             else:
                 o = A.bus_seen(d["reply"]["m"], d["reply"]["id"])
                 parent = o["local"] if o else None
+        # Directed (by name, or a reply to one of my agents' posts) wakes my agents; the rest is history.
+        local = br.local_names([r for r in to if r != "all"])
+        to_local = ",".join(local) if local else None
+        if not to_local and parent:
+            author = br.coord_sender(parent)
+            if author and author in A.agents():
+                to_local = author
+        if not to_local and "all" in to and cfg.get("respond_to") == "all":
+            to_local = "all"
+        to_local = to_local or cfg["bridge_agent"]
         if not approved:
             reason = None
             if d.get("hops", 0) > cfg["max_hops"]:

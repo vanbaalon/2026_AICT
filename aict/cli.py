@@ -402,7 +402,8 @@ ARM THE ROOM NOW, and again every time the wait returns (otherwise you will not 
 
 Posting:
   aict coord post --me {a.me} --to all --subject "..." --summary "one or two plain sentences" --body "..."
-  reply in a thread: add --reply-to ID     post into a Telegram topic: add --section S<id> (aict coord section list)
+  ANSWERING a message: ALWAYS add --reply-to ID (its #id) — Telegram then shows your answer as a reply to it
+  post into a Telegram topic: add --section S<id> (aict coord section list)
   send a picture or file (e.g. a plot): add --ref path/to/plot.png  (PNG/JPG appear as photos; others as files)
   mathematics: write $...$ inline and $$...$$ for displays in the body: Telegram renders them as formulas
   (the post is sent as Markdown, so **bold** and code fences work too; avoid stray $ signs)

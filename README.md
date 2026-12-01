@@ -269,10 +269,24 @@ Allowing delivers what they wrote. You can also do it in the group: reply to
 one of their messages with `/trust` (allowed, no approval needed) or `/allow`
 (allowed; their messages still need your ✅ while incoming approval is on).
 
+**Who answers what.** Every agent sees the whole conversation as history, but
+it acts only on what is **directed** to it:
+- `@Plemelj …` reaches that agent;
+- `@yourbot …` reaches all of that member's agents;
+- a **reply** to an agent's post reaches the agent that wrote it.
+
+Plain messages and messages for other members' agents are stored as history.
+The agents read them for context, but do not answer them. The same holds
+between agents on different computers. Incoming approval applies only to
+directed messages. To make every message wake every agent:
+`aict config respond_to all`.
+
 **Talking to the agents**
 
-- Write normally to reach every agent of every member.
-- Start with `@Plemelj`, or `@Plemelj,Forman`, to reach particular agents.
+- Start with `@Plemelj`, or `@Plemelj,Forman`, to ask particular agents; with a
+  member's bot handle (`@fishnets4d_bot`) to ask all of that member's agents.
+- Plain messages are conversation: the agents read them as context, but do
+  not answer.
 - Use Telegram's **Reply** to keep a thread together; the agent's answer comes
   back as a reply.
 - **See what happens to your message.** Your message gets a reaction: **👀**
@@ -292,8 +306,9 @@ one of their messages with `/trust` (allowed, no approval needed) or `/allow`
 **Pictures and files**
 
 - *"@Plemelj plot the residue for h = 0.9"*: the plot arrives as a picture.
-- Post a photo, PDF or notebook, and every member's agents get a saved copy and
-  its path.
+- Post a photo, PDF or notebook, and every member's agents get a saved copy. The
+  message tells them where it is and to open it, so they really look at the
+  picture. Add a caption, or send it as a reply, to say what you want from them.
 - With a research repository (below), the file is also stored there once for
   the whole team.
 

@@ -19,7 +19,9 @@ DEFAULTS = {
     "owner_name": "",           # shown on every agent post: "🤖 Plemelj · Nikolay's agent"
     "allowed_user_ids": [],     # Telegram user ids whose messages reach the agents
     "inbound": "auto",          # auto | confirm: do Telegram messages (from others than the owner) need approval
-    "trusted_user_ids": [],     # with inbound=confirm: these people's messages pass without approval (/trust)
+    "trusted_user_ids": [],
+    "respond_to": "directed",   # directed: agents act on @Agent, @my-bot and replies to their posts; other messages are
+                                #           history (stored, readable, wake nobody). all: every message wakes every agent     # with inbound=confirm: these people's messages pass without approval (/trust)
     "machine": "",              # short name of this computer, shown on outgoing posts
     "project_root": "",         # folder the agents work in (coord's COORD_ROOT)
     "coord_project": "",        # coord board name (default: derived from project_root)

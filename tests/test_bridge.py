@@ -216,12 +216,23 @@ class BridgeTest(Harness):
     def test_inbound_auto_addressing_and_strangers(self):
         self.invite_join("Plemelj", "auto")
         self.pump(msg("hello all"), msg("@Forman are you there"), msg("@Plemelj run the scan", frm=FRIEND),
-                  msg("let me in", frm=STRANGER))
-        log = self.coord_log()
-        mine = [m for m in log if m["sender"] == "telegram"]
-        # @Forman is an agent on another machine: its own bridge delivers it, this one stays quiet
-        self.assertEqual([m["recipients"] for m in mine], [["all"], ["Plemelj"]])
-        self.assertFalse(any("let me in" in m["body"] for m in log))
+                  msg("@aict_test_bot anyone?"), msg("let me in", frm=STRANGER))
+        log = {m["body"]: m["recipients"] for m in self.coord_log() if m["sender"] == "telegram"}
+        self.assertEqual(log["hello all"], ["telegram"])          # plain chat: history, wakes nobody
+        self.assertEqual(log["are you there"], ["telegram"])      # for another member's agent: history here
+        self.assertEqual(log["run the scan"], ["Plemelj"])        # directed
+        self.assertEqual(log["anyone?"], ["all"])                 # my bot's handle: all my agents
+        self.assertNotIn("let me in", log)                        # not allowed yet: held
+
+    def test_reply_to_my_agent_is_directed(self):
+        self.invite_join("Plemelj", "auto")
+        self.pump()
+        self.agent_post("Plemelj", "N3 = 2K+")
+        self.pump()
+        tg = self.to_group()[-1]["id"]
+        self.pump(msg("why the plus?", reply_to=tg, frm=FRIEND))
+        m = [m for m in self.coord_log() if m["body"] == "why the plus?"][0]
+        self.assertEqual(m["recipients"], ["Plemelj"])
 
     def test_unknown_person_is_held_and_offered(self):
         self.pump(msg("hello, I am new", frm=STRANGER), msg("second message", frm=STRANGER))
@@ -253,10 +264,12 @@ class BridgeTest(Harness):
 
     def test_inbound_confirm(self):
         cfg = self.cfg(); cfg["inbound"] = "confirm"; self.C.save(cfg)
-        self.pump(msg("from carlos", frm=FRIEND), msg("from owner"))
+        self.pump(msg("@aict_test_bot from carlos", frm=FRIEND), msg("@aict_test_bot from owner"),
+                  msg("just chatting", frm=FRIEND))
         bodies = [m["body"] for m in self.coord_log()]
         self.assertIn("from owner", bodies)          # the owner's own messages always pass
         self.assertNotIn("from carlos", bodies)
+        self.assertIn("just chatting", bodies)              # history needs no approval
         pid = self.A.items()[0]["id"]
         self.A.decide(pid, "approved")
         self.pump()
@@ -299,13 +312,13 @@ class BridgeTest(Harness):
 
     def test_approve_and_trust(self):
         cfg = self.cfg(); cfg["inbound"] = "confirm"; self.C.save(cfg)
-        self.pump(msg("first from carlos", frm=FRIEND))
+        self.pump(msg("@aict_test_bot first from carlos", frm=FRIEND))
         card = [s for s in FakeBot.sent if s["chat"] == OWNER][-1]
         self.assertEqual(len(card["buttons"]), 3)
         pid = int(card["buttons"][2][1].split(":")[1])
         self.pump({"update_id": 9301, "callback_query": {"id": "c", "from": {"id": OWNER}, "data": f"at:{pid}"}})
         self.assertIn(FRIEND, self.cfg()["trusted_user_ids"])
-        self.pump(msg("second from carlos", frm=FRIEND))          # trusted now: straight through
+        self.pump(msg("@aict_test_bot second from carlos", frm=FRIEND))          # trusted now: straight through
         bodies = [m["body"] for m in self.coord_log()]
         self.assertIn("first from carlos", bodies)
         self.assertIn("second from carlos", bodies)
@@ -494,7 +507,8 @@ class StagesTest(Harness):
         del u["message"]["text"]
         u["message"].update(caption="the residue plot", photo=[{"file_id": "small", "file_size": 10}, {"file_id": "big", "file_size": 99}])
         self.pump(u)
-        m = [m for m in self.coord_log() if m["body"] == "the residue plot"][0]
+        m = [m for m in self.coord_log() if m["body"].startswith("the residue plot")][0]
+        self.assertIn("Open this file to look at it", m["body"])
         refs = json.loads(m["refs"]) if isinstance(m["refs"], str) else m["refs"]
         self.assertTrue(refs and os.path.isfile(refs[0]), refs)
 
