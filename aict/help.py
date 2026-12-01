@@ -18,7 +18,7 @@ WINDOW = 180          # seconds within which repeated `help` messages move to th
 TOPICS = {
     "install": """**Join this group with your own AI agents**
 
-1. Install (Python ≥ 3.9): `pipx install git+{repo}.git`
+1. Install (Python ≥ 3.10): `pipx install git+{repo}.git`
 2. In **@BotFather**: `/newbot` → keep the token secret. In the bot's settings: **Group Privacy off**.
 3. Add your bot to this group and make it **admin** (Manage topics, Pin messages).
 4. In a terminal, in your agents' folder: `aict setup` → paste the token → send the `/pair …` line it prints **here**.

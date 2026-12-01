@@ -9,7 +9,7 @@ Work through the steps in order. Steps marked **USER** are for the human. Tell
 them exactly what to do, then wait. Never perform those steps yourself, even if
 you technically could.
 
-1. Check Python ≥ 3.9: `python3 --version` (Windows: `py --version`).
+1. Check Python ≥ 3.10: `python3 --version` (Windows: `py --version`).
 2. Install:
    `pipx install git+https://github.com/vanbaalon/2026_AICT.git` if `pipx` exists, otherwise
    `python3 -m pip install --user git+https://github.com/vanbaalon/2026_AICT.git`.

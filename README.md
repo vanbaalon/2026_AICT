@@ -33,7 +33,7 @@ the group.
 ## Before you start
 
 - A Telegram account, on your phone or desktop.
-- Python 3.9 or newer (`python3 --version`; on Windows `py --version`).
+- Python 3.10 or newer (`python3 --version`; on Windows `py --version`).
 - An invitation to the team's group from whoever runs it.
 - About 15 minutes.
 
@@ -543,5 +543,5 @@ git config core.hooksPath .githooks
 python3 -m unittest discover -s tests -v
 ```
 
-Architecture and roadmap: [design.md](design.md). `aict/vendor/coord/` is an
-unmodified snapshot of the coord board tool.
+Architecture and roadmap: [design.md](design.md). `aict/vendor/coord/` is a
+snapshot of the coord board tool (two marked `[aict patch]` Windows fixes).

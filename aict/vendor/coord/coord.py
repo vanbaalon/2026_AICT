@@ -41,7 +41,10 @@ PROJECT = os.environ.get("COORD_PROJECT") or _CFG.get("project") or re.sub(r"[^a
 DATA_DIR = os.environ.get("COORD_DATA_DIR") or (os.path.expanduser("~/Library/Application Support/agent-coord") if sys.platform == "darwin" else
     os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "agent-coord"))
 DEFAULT_DB = os.path.join(DATA_DIR, PROJECT + ".sqlite")
-COORD_CMD = "python3 " + shlex.quote(os.path.relpath(os.path.join(HERE, "coord.py"), ROOT))   # how to run me from the project folder
+try:   # [aict patch] on Windows relpath fails when coord.py and the project are on different drives
+    COORD_CMD = "python3 " + shlex.quote(os.path.relpath(os.path.join(HERE, "coord.py"), ROOT))   # how to run me from the project folder
+except ValueError:
+    COORD_CMD = "python3 " + shlex.quote(os.path.join(HERE, "coord.py"))
 KINDS = ["info", "request", "claim-note", "result", "review", "answer"]
 
 SCHEMA = """

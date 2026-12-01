@@ -201,7 +201,7 @@ infrastructure:
 | `aict/access.py` | `aict.sqlite`: agents and modes, invites, approval queue, coord↔Telegram id map |
 | `aict/bridge.py` | the relay loop |
 | `aict/cli.py` | commands |
-| `aict/vendor/coord/` | unmodified snapshot of the coord board; all AICT state stays outside it |
+| `aict/vendor/coord/` | snapshot of the coord board; all AICT state stays outside it; the only edits are two marked `[aict patch]` Windows fixes (relpath across drives) |
 | `tests/test_bridge.py` | end-to-end tests against a fake Telegram |
 | `tools/check_secrets.py` | the publication guard |
 

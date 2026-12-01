@@ -257,7 +257,10 @@ def index():
         for d, dirs, files in os.walk(ROOT):
             dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
             for f in files:
-                names.setdefault(f, []).append(os.path.relpath(os.path.join(d, f), ROOT))
+                try:   # [aict patch] Windows: different drives
+                    names.setdefault(f, []).append(os.path.relpath(os.path.join(d, f), ROOT))
+                except ValueError:
+                    names.setdefault(f, []).append(os.path.join(d, f))
         _idx.update(t=time.time(), names=names)
     return _idx["names"]
 
