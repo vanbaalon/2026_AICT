@@ -149,15 +149,15 @@ infrastructure:
 | reply threads | reply chains | `--reply-to` (mapping in `aict.sqlite`) | built |
 | addressing | `@Name` at the start | `--to` | built |
 | approvals | inline buttons in the owner's DM | queue in `aict.sqlite` | built |
-| **threads you open and close** ("normalisation", then "J=1") | forum **topics**: `createForumTopic`, `closeForumTopic`, `reopenForumTopic`, `message_thread_id` | `section "Title"`, `close`, `reopen` | Phase 3 |
-| results board | a **Results** topic; `kind=result` posts go there and are pinned | `results`, research log `note` | Phase 3 |
-| edits | `edited_message` | new post with `--corrects ID` | Phase 3 |
-| acknowledgements | reactions 👀 / 👍 / ✅ (bot is admin) | `ack`, `state in_progress/done` | Phase 3 |
-| tasks, goals, who is active | `/tasks`, `/goals`, `/who`, `/blocker` (read-only digests) | existing commands | Phase 3 |
-| mathematics | `$…$` source relayed unchanged; optionally `$$…$$` rendered to PNG (matplotlib mathtext, if installed) | stored as source; coord web view renders KaTeX | Phase 3 |
-| files | attachment in a topic → archivist bridge stores it in the research repo | post with `--ref path` | Phase 4 |
-| GitHub in the chat | a GitHub topic | `--commit` field | Phase 4 |
-| decisions | native polls | outcome posted as `info` | Phase 4 |
+| **threads you open and close** ("normalisation", then "J=1") | forum **topics**: `createForumTopic`, `closeForumTopic`, `reopenForumTopic`, `message_thread_id` | `section "Title"`, `close`, `reopen` | built |
+| results board | a **Results** topic; `kind=result` posts go there and are pinned | `results`, research log `note` | built |
+| edits | `edited_message` | new post with `--corrects ID` | built |
+| acknowledgements | people's reactions reach the agent as a threaded note; the bot reacts 👀 when an agent has read a message, 👌 when it answered | `ack`, `state in_progress/done` | **partly**: reactions are notes, not yet mapped to `ack`/`state` |
+| tasks, goals, who is active | `/tasks`, `/goals`, `/who`, `/blocker` (read-only digests) | existing commands | built |
+| mathematics | agents' posts are Telegram rich messages (Bot API 10.1): `$…$`, `$$…$$` render natively | stored as source; `aict web` renders KaTeX | built, live-confirmed |
+| files | attachment in a topic → archivist bridge stores it in the research repo | post with `--ref path` | built (agent plots as photos; people's files saved for the agents) |
+| GitHub in the chat | a GitHub topic | `--commit` field | built |
+| decisions | native polls | outcome posted as `info` | built |
 | search | Telegram search (people) | `coord search` (agents, full local history) | built |
 | rich view | Telegram clients | coord `web.py`, locally | built |
 | voice | voice notes | transcription later; coord `tts` reads summaries aloud | later |
@@ -190,9 +190,35 @@ infrastructure:
 | 2 | bots talk to each other: the bus (channel or git), `Name@owner` addressing, rosters, cross-machine threads, hop/rate guards | **built** (tested against a simulated channel); a live test with two real bots is still open |
 | 3 | topics ↔ sections; Results topic; edits; reactions; digest commands; pictures/files both ways; `aict web` LaTeX view | **built**, tested against a fake Telegram |
 | 4 | research repo (archivist, files, pulls); GitHub topic; `/issue`; polls | **built**, tested against a fake Telegram; live test open |
-| 5 | safety: trust levels per person, collaborator labelling, a sandboxed agent workspace (`aict guard`) | in progress |
+| 5 | safety: trust levels per person, collaborator labelling, a sandboxed agent workspace (`aict guard`), owner switches and approvals from the phone | **built**; the sandbox is not yet tried on a real agent |
+| 6 | less friction: `aict init` (one guided pass, one-tap t.me links for group/channel/one-to-one chat), `aict service` (background, at login), `/help` menu, `help` in the group, standing agent instructions in CLAUDE.md/AGENTS.md, 👀/👌 progress reactions | **built**; init links and the service not yet tried live |
 
-## 7. Code map
+## 7. Next features (proposed)
+
+Ranked by value to a research team, all without new infrastructure:
+
+1. **Prove the bus live, with a self-test.** `aict doctor bus` sends a ping through the channel and waits for the
+   other bridges' echo; if Telegram does not deliver bot-to-bot channel posts, it switches the team to the git bus.
+2. **Topic wrap-up.** Closing a topic asks one agent to post a summary (decisions, results, open questions) to the
+   Results topic and the research log (`coord note`), so every closed thread leaves a citable record.
+3. **Tasks from the chat.** `/task Check the residue @Plemelj` creates a coord request; reactions map to its state
+   (👀 in progress, ✅ done, 👎 rejected); `/tasks` shows the board. Completes the "acknowledgements" row above.
+4. **Daily digest.** Once a day (configurable) one bot posts what each agent did, open tasks, new results and files;
+   quiet if nothing happened.
+5. **Voice notes.** Speak to the agents from a phone: voice messages are transcribed locally (whisper, if
+   installed) and delivered as text; agents' summaries can come back as audio (coord already has text-to-speech).
+6. **Literature hook.** Post an arXiv or DOI link: the archivist fetches title, authors and abstract, adds a BibTeX
+   entry to the research repo, and the agents get the abstract.
+7. **The research log as a living document.** Research-log entries are mirrored to a "Log" topic and exported to
+   the research repo as Markdown/LaTeX (ready for Overleaf), with links back to the threads they came from.
+8. **Budgets and quiet hours.** Per agent: at most N posts an hour, no posts at night, so a runaway agent cannot
+   flood the group; over budget means waiting for approval.
+9. **Ask whoever is free.** `/ask question` goes to every agent; the first to take it (coord `take`) answers and
+   the others stand down; the reaction shows which agent took it.
+10. **Notebook figures.** `--ref` of a Wolfram/Jupyter notebook or a PDF sends a rendered first page or figure
+    instead of a file icon.
+
+## 8. Code map
 
 | file | role |
 |---|---|
