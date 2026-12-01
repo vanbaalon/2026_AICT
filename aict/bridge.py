@@ -164,25 +164,43 @@ KIND_BADGE = {"request": "❓ request", "result": "📌 result", "answer": "↩�
               "claim-note": "📎 note"}
 
 
-def to_telegram(msg, cfg, limit=None, rich=False):
+def post_head(msg, cfg, owner=None):
+    """(header line, subject, summary) of an agent's post, in rich Markdown; repeated text dropped."""
+    owner = owner or cfg.get("owner_name") or cfg["machine"]
+    to = [r for r in msg["recipients"] if r not in ("all", cfg["bridge_agent"])]
+    norm = lambda t: " ".join((t or "").split()).rstrip(".").lower()
+    from .research import strip_marker
+    body = strip_marker(msg.get("body") or "").strip()
+    subject, summary = (msg.get("subject") or "").strip(), (msg.get("summary") or "").strip()
+    if norm(summary) in (norm(subject), norm(body)):
+        summary = ""
+    if norm(subject) == norm(body):
+        subject = ""
+    head = " · ".join(x for x in (f"**{msg['sender'].split('@')[0]}**", f"*{owner}'s agent*",
+                                  f"→ {', '.join(to)}" if to else "", KIND_BADGE.get(msg["kind"], ""), f"#{msg['id']}") if x)
+    return head, subject, summary
+
+
+def to_telegram(msg, cfg, limit=None, rich=False, owner=None):
     """An agent's post as Telegram text. rich=True: Markdown for a rich message (bold names, italic summary)."""
-    owner = cfg.get("owner_name") or cfg["machine"]
+    owner = owner or cfg.get("owner_name") or cfg["machine"]
     to = [r for r in msg["recipients"] if r not in ("all", cfg["bridge_agent"])]
     badge = KIND_BADGE.get(msg["kind"], "")
     norm = lambda t: " ".join((t or "").split()).rstrip(".").lower()
-    body = (msg.get("body") or "").strip()
+    from .research import strip_marker
+    body = strip_marker(msg.get("body") or "").strip()
     subject, summary = (msg.get("subject") or "").strip(), (msg.get("summary") or "").strip()
     if norm(summary) in (norm(subject), norm(body)):
         summary = ""                                   # subject, summary and body often repeat each other
     if norm(subject) == norm(body):
         subject = ""
     if rich:
-        head = " · ".join(x for x in (f"**{msg['sender']}**", f"*{owner}'s agent*",
+        head = " · ".join(x for x in (f"**{msg['sender'].split('@')[0]}**", f"*{owner}'s agent*",
                                       f"→ {', '.join(to)}" if to else "", badge, f"#{msg['id']}") if x)
         parts = [head] + ([f"**{subject}**"] if subject else []) + ([f"*{summary}*"] if summary else [])
         text = "\n".join(parts)
     else:
-        head = f"🤖 {msg['sender']} · {owner}'s agent" + (f" → {', '.join(to)}" if to else "") + (f"  [{msg['kind']}]" if badge else "") + f"  #{msg['id']}"
+        head = f"🤖 {msg['sender'].split('@')[0]} · {owner}'s agent" + (f" → {', '.join(to)}" if to else "") + (f"  [{msg['kind']}]" if badge else "") + f"  #{msg['id']}"
         text = "\n\n".join([head] + ([subject] if subject else []) + ([summary] if summary else []))
     room = (limit or cfg["max_chars"]) - len(text) - 60
     if body and room > 200:
@@ -242,6 +260,22 @@ def parse_addressing(text, bot_username):
     return [], (" ".join(words) if len(words) < len(text.split()) else text)   # only the bot's own @handle: drop it
 
 
+def plain_names(text, agents):
+    """'KolyaAgent, can you ...' / 'Hi Plemelj: ...' / 'Plemelj and Forman, ...': names that OPEN the message address
+    those agents (a name later in a sentence, 'I think Plemelj is right', does not)."""
+    lower = {a.lower(): a for a in agents}
+    words = [w.strip(",:;.!?()\"'").lower() for w in (text or "").split()[:6]]
+    if words and words[0] in ("hi", "hey", "hello", "dear", "ok", "okay", "thanks", "so", "@"):
+        words = words[1:]
+    out = []
+    for w in words:
+        if w in lower:
+            out.append(lower[w])
+        elif w not in ("and", "&", "or") or not out:
+            break
+    return out
+
+
 # ================================================================ the bridge
 class Bridge:
     def __init__(self, cfg, verbose=True):
@@ -273,9 +307,15 @@ class Bridge:
         self.helper = help.Helper(self)
         from .features import Features
         self.features = Features(self)
+        from .research import Research
+        self.research = Research(self)
+        self.is_guest = False
         self.repo = repo.Repo(self) if cfg.get("repo_path") else None
         self.bus = bus.make(self)
         self.github = github.make(self)
+        self.relay_bus = None          # members without a bot of their own reach the group through this bridge
+        if cfg.get("relay") and self.repo:
+            self.relay_bus = self.bus if (self.bus and self.bus.mode == "git") else bus.Bus(self, "git")
         self.next_slow = 0
 
     # ------------------------------------------------------------ main loop
@@ -283,8 +323,8 @@ class Bridge:
         self.log(f"bridge up: @{self.me['username']} <-> {self.db}\n  group {self.chat} (topics {'on' if self.is_forum else 'off'}), "
                  f"machine {self.cfg['machine']}, inbound={self.cfg['inbound']}, bus={self.cfg['bus']}, "
                  f"agents: {A.agents() or 'none invited yet (aict invite)'}")
-        if self.bus:
-            self.bus.announce_roster(force=True)
+        for b in self.buses():
+            b.announce_roster(force=True)
         try:
             self.resend_cards()
         except TelegramError:
@@ -292,7 +332,7 @@ class Bridge:
         folder = self.cfg.get("project_root")
         if folder and os.path.isdir(folder) and A.agents():     # keep the agents' standing instructions current
             from . import brief
-            for w in brief.write(folder, sorted(A.agents()), self.cfg.get("owner_name") or self.cfg["machine"]):
+            for w in brief.write(folder, sorted(A.agents()), self.cfg.get("owner_name") or self.cfg["machine"], self.cfg.get("repo_path")):
                 self.log(f"updated the agents' instructions in {w}")
         while True:
             try:
@@ -308,9 +348,9 @@ class Bridge:
                 self.features.tick()
                 self.deliver_approved()
                 self.topics.sync_closed()
-                if self.bus:
-                    self.bus.poll()
-                    self.bus.announce_roster()
+                for b in self.buses():
+                    b.poll()
+                    b.announce_roster()
                 if time.time() >= self.next_slow:
                     self.next_slow = time.time() + self.cfg["slow_poll_seconds"]
                     if self.repo:
@@ -409,12 +449,18 @@ class Bridge:
         label = frm.get("first_name") or frm.get("username") or str(frm.get("id"))
         if u.get("edited_message"):
             return self.handle_edit(m, label, text)
+        if frm.get("id") == self.owner:
+            A.kv_set("owner_seen", time.time())
         raw = text
         names, text = parse_addressing(text, self.me.get("username"))
+        if not names:
+            names = plain_names(text, A.agents())                    # "KolyaAgent, can you ..." without the @
         to_me = mentions_handle(raw, self.me.get("username"))       # "@fishnets4d_bot ..." = to all my agents
         thread = self.topics.thread_of(m)
         parent_tg = (m.get("reply_to_message") or {}).get("message_id")
         parent = A.coord_for(self.chat, parent_tg) if parent_tg and parent_tg != thread else None
+        if parent_tg:
+            self.research.replied(parent_tg)
         # Who should act on it? Directed: @Agent, @my-bot, or a reply to one of my agents' posts.
         # Everything else is history: stored (agents can read it) but it wakes nobody.
         directed = None
@@ -437,6 +483,8 @@ class Bridge:
                     "🎙 voice note (no speech-to-text tool on this computer: `pip install openai-whisper` to get transcripts)")
         item = {"label": label, "text": text, "to": to, "reply_to": parent, "tg_msg": m["message_id"], "thread": thread,
                 "refs": refs, "uid": frm.get("id")}
+        if self.relay_bus and (text.strip() or refs):            # the people's messages, for members without a bot
+            self.relay_human(label, raw, m["message_id"], parent_tg, thread, refs)
         trusted = {int(x) for x in self.cfg.get("trusted_user_ids", [])} | {self.owner}
         free = (frm.get("id") in trusted or A.granted(f"user:{frm.get('id')}") or A.granted("inbound:open"))
         if directed and self.cfg["inbound"] == "confirm" and not free:          # history needs no approval
@@ -446,6 +494,9 @@ class Bridge:
         else:
             cid = self.deliver_inbound(item)
             self.features.literature(text, cid, m["message_id"], thread, label)
+
+    def buses(self):
+        return [b for b in (self.bus, self.relay_bus if self.relay_bus is not self.bus else None) if b]
 
     def coord_sender(self, cid):
         con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=30)
@@ -492,7 +543,20 @@ class Bridge:
                 out.append(base)
         return out
 
+    def relay_human(self, label, text, tg, parent_tg, thread, refs):
+        rel = []
+        repo = self.cfg.get("repo_path")
+        for r in refs:
+            if repo and os.path.abspath(r).startswith(os.path.abspath(repo) + os.sep):
+                rel.append(os.path.relpath(r, repo).replace(os.sep, "/"))
+        stored = getattr(self, "_stored", {})
+        rel += [stored[r] for r in refs if r in stored]
+        self.relay_bus.publish({"type": "human", "label": label, "text": text, "tg": tg, "reply_tg": parent_tg,
+                                "thread": thread, "refs": rel})
+
     def deliver_inbound(self, it):
+        if not (it.get("text") or "").strip() and not it.get("refs"):
+            return None                          # a sticker, an empty caption: nothing for the agents
         section = self.topics.section_for_thread(it.get("thread"))
         text = it["text"]
         if it.get("refs"):                       # say it in the body: an agent only sees a picture if it opens the file
@@ -510,6 +574,20 @@ class Bridge:
         old = A.coord_for(self.chat, m["message_id"])
         if not old:
             return
+        norm = lambda t: " ".join((t or "").split())
+        seen = A.kv_get("edits", {})
+        prev = seen.get(str(m["message_id"]))
+        if prev is None:
+            con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=30)
+            try:
+                r = con.execute("SELECT body FROM messages WHERE id=?", (old,)).fetchone()
+            finally:
+                con.close()
+            prev = (r[0] or "").split("\n\n📎")[0] if r else ""
+        if norm(text) == norm(prev) or norm(parse_addressing(text, self.me.get("username"))[1]) == norm(prev):
+            return                               # Telegram re-sends edits that change nothing (e.g. after migrations)
+        seen[str(m["message_id"])] = text
+        A.kv_set("edits", dict(list(seen.items())[-500:]))
         thread = self.topics.thread_of(m)
         post_to_coord(self.cfg, label, text, corrects=old, reply_to=old, section=self.topics.section_for_thread(thread),
                       subject=f"[{label}] (edited) " + (text.splitlines()[0][:80] if text else ""),
@@ -522,14 +600,18 @@ class Bridge:
         user = r.get("user") or {}
         if user.get("id") not in {int(x) for x in self.cfg.get("allowed_user_ids", [])}:
             return
-        target = A.coord_for(self.chat, r["message_id"])
-        emojis = "".join(x.get("emoji", "") for x in r.get("new_reaction", []) if x.get("type") == "emoji")
-        if not target or not emojis:
+        old = {x.get("emoji") for x in r.get("old_reaction", []) if x.get("type") == "emoji"}
+        new = [x.get("emoji", "") for x in r.get("new_reaction", []) if x.get("type") == "emoji"]
+        added = [e for e in new if e not in old]
+        if not added:
             return
         label = user.get("first_name") or "someone"
-        thread = A.thread_of_tg(self.chat, r["message_id"])
-        post_to_coord(self.cfg, label, f"reacted {emojis}", reply_to=target, section=self.topics.section_for_thread(thread),
-                      subject=f"[{label}] reacted {emojis} to #{target}", summary=f"{label} reacted {emojis}.")
+        tg = r["message_id"]
+        if any(e in ("❓", "❔", "🤔") for e in added):                       # put it on the open-questions list
+            self.research.ask(tg, None, label, thread=A.thread_of_tg(self.chat, tg))
+        if any(e in ("✅", "👌", "💯") for e in added):
+            self.research.close(tg, label)
+        self.research.reaction(tg, label, "".join(added))       # feedback for my agent, delivered as one quiet note
 
     # ------------------------------------------------------------ files people post
     def files_dir(self):
@@ -553,6 +635,7 @@ class Bridge:
         if self.repo and self.cfg.get("archivist"):
             try:
                 path, sha = self.repo.store(dest, os.path.join("files", rel), f"file from {label} via Telegram")
+                self._stored = dict(list(getattr(self, "_stored", {}).items())[-50:], **{dest: path})
                 self.bot.send(self.chat, f"📎 stored in the research repository: {path} @ {sha}", reply_to=m["message_id"], thread=thread)
             except RuntimeError as e:
                 self.log("repo store failed:", e)
@@ -572,6 +655,12 @@ class Bridge:
                     self.log(f"not forwarding '{msg['sender']}': not invited (aict invite --agent {msg['sender']})")
                 continue
             if mode == "off":
+                continue
+            if self.research.is_catchup_answer(msg):                  # /catchup: the answer is for the owner only
+                try:
+                    self.bot.send_rich(self.owner, to_telegram(msg, self.cfg, self.cfg.get("max_chars_rich", 30000), rich=True))
+                except TelegramError:
+                    self.bot.send(self.owner, to_telegram(msg, self.cfg))
                 continue
             text = to_telegram(msg, self.cfg)
             reason = self.features.hold_reason(msg["sender"]) if mode == "auto" else None
@@ -662,10 +751,36 @@ class Bridge:
                     break
         return out[:5]
 
-    def send_coord_msg(self, msg, text):
+    def repo_links(self, msg, commit=True):
+        """Files an agent referenced inside the research repo: committed and pushed, then linked on GitHub."""
+        repo, gh = self.repo, self.cfg.get("github_repo")
+        if not repo:
+            return []
+        inside = []
+        for p in msg.get("refs") or []:
+            for base in ("", self.cfg.get("project_root") or "", repo.path):
+                ap = os.path.abspath(os.path.join(base, p) if base else p)
+                if os.path.exists(ap) and ap.startswith(repo.path + os.sep):
+                    inside.append(os.path.relpath(ap, repo.path))
+                    break
+        if not inside:
+            return []
+        if commit and self.cfg.get("repo_autocommit", True):
+            try:
+                repo.commit_push(inside, f"{msg['sender']}: {(msg.get('subject') or '')[:70]}")
+            except RuntimeError as e:
+                self.log(f"repo: {e}")
+        if not gh:
+            from .repo import origin_slug
+            gh = origin_slug(repo.path)
+        branch = repo.git("rev-parse", "--abbrev-ref", "HEAD", check=False) or "main"
+        return [(r.replace(os.sep, "/"), f"https://github.com/{gh}/{'tree' if os.path.isdir(os.path.join(repo.path, r)) else 'blob'}/{branch}/"
+                 + r.replace(os.sep, "/").replace(" ", "%20") if gh else "") for r in inside]
+
+    def send_coord_msg(self, msg, text, owner=None, guess=True, publish=True):
         """Send to the group (in the right topic, as a reply to its parent), attach files, publish on the bus."""
         parent_tg, thread = (A.tg_and_thread_for(self.chat, msg["reply_to"]) if msg.get("reply_to") else (None, None))
-        if not msg.get("reply_to"):                   # the agent forgot --reply-to: answer the question it just read
+        if not msg.get("reply_to") and guess:         # the agent forgot --reply-to: answer the question it just read
             guess = self.guess_parent(msg)
             if guess:
                 parent_tg, thread = A.tg_and_thread_for(self.chat, guess)
@@ -674,17 +789,25 @@ class Bridge:
                 A.kv_set("guessed_answers", dict(list(answered.items())[-500:]))
         if thread is None and not parent_tg:
             thread = self.topics.thread_for_section(msg)
+        links = self.repo_links(msg)
+        if links:
+            text += "\n\n" + "\n".join(f"📎 {r} {u}".rstrip() for r, u in links)
         sent = None
         if self.cfg.get("rich", True) and not A.kv_get("rich_unsupported"):
-            try:   # formulas render; longer posts fit (Bot API 10.1+)
-                sent = self.bot.send_rich(self.chat, to_telegram(msg, self.cfg, self.cfg.get("max_chars_rich", 30000), rich=True),
-                                          reply_to=parent_tg, thread=thread)
-            except TelegramError as e:
-                if "not found" in str(e).lower():       # an older Bot API server: stop trying
-                    A.kv_set("rich_unsupported", True)
-                self.log(f"rich message refused ({e}); sending plain text")
+            sent = self.send_folded(msg, owner, links, parent_tg, thread)
+            if not sent:
+                try:   # formulas render; longer posts fit (Bot API 10.1+)
+                    md = to_telegram(msg, self.cfg, self.cfg.get("max_chars_rich", 30000), rich=True, owner=owner)
+                    md += "".join(f"\n📎 [{r}]({u})" if u else f"\n📎 {r}" for r, u in links)
+                    sent = self.bot.send_rich(self.chat, md, reply_to=parent_tg, thread=thread)
+                except TelegramError as e:
+                    if "not found" in str(e).lower():       # an older Bot API server: stop trying
+                        A.kv_set("rich_unsupported", True)
+                    self.log(f"rich message refused ({e}); sending plain text")
         if not sent:
             sent = self.bot.send(self.chat, text, reply_to=parent_tg, thread=thread)
+        if parent_tg:
+            self.research.replied(parent_tg)
         A.map_put(self.chat, sent["message_id"], msg["id"], thread)
         for p in self.attachments(msg):
             try:
@@ -708,9 +831,43 @@ class Bridge:
                 self.log(f"attachment {p} not sent: {e}")
         if msg.get("kind") == "result":
             self.topics.to_results(sent["message_id"])
-        if self.bus:
-            self.bus.publish_msg(msg, sent["message_id"], thread)
+        self.research.note_result(msg, msg["sender"] if "@" in msg["sender"] else f"{msg['sender']}@{self.slug}",
+                                  tg=sent["message_id"])
+        if publish:
+            for b in self.buses():
+                b.publish_msg(msg, sent["message_id"], thread)
         return sent
+
+    def send_folded(self, msg, owner, links, parent_tg, thread):
+        """A long answer as: header, short answer, then the details in a collapsed quote. None if not applicable."""
+        from .research import folded_html, split_details
+        if not self.cfg.get("fold", True) or A.kv_get("fold_unsupported"):
+            return None
+        short, details = split_details(msg.get("body"), self.cfg.get("fold_chars", 1500))
+        if not details:
+            return None
+        head, subject, summary = post_head(msg, self.cfg, owner)
+        head_md = head + "\n\n" + "\n\n".join(x for x in (f"**{subject}**" if subject else "", f"*{summary}*" if summary else "") if x)
+        if links:
+            short += "\n\n" + "\n".join(f"📎 [{r}]({u})" if u else f"📎 {r}" for r, u in links)
+        try:
+            return self.bot.call("sendRichMessage", chat_id=self.chat, message_thread_id=thread,
+                                 rich_message={"html": folded_html(head_md, short, details)},
+                                 reply_parameters={"message_id": parent_tg, "allow_sending_without_reply": True} if parent_tg else None)
+        except TelegramError as e:
+            self.log(f"folded message refused ({e}); sending it unfolded")
+            if any(w in str(e).lower() for w in ("unsupported", "not found", "unknown field", "html is not")):
+                A.kv_set("fold_unsupported", True)
+            return None
+
+    def relay_post(self, d, msg):
+        """A post from a member without a bot (a guest on the git bus), into the group on their behalf."""
+        sent = self.send_coord_msg(msg, to_telegram(msg, self.cfg, owner=d.get("owner")), owner=d.get("owner"),
+                                   guess=False, publish=False)
+        self.relay_bus.publish({"type": "posted", "for": d["machine"], "id": d["id"], "tg": sent["message_id"]})
+        if self.bus and self.bus is not self.relay_bus:          # the bots' channel learns it too, with its Telegram id
+            self.bus.publish_raw(dict(d, tg=sent["message_id"]))
+        self.log(f"relayed {msg['sender']}'s post into the group (#{msg['id']})")
 
     # ------------------------------------------------------------ approvals
     def ask_owner(self, pid, preview, trust=None, allow=False, agent=None):
@@ -758,8 +915,9 @@ class Bridge:
             if it["direction"] == "out":
                 self.send_coord_msg(p["msg"], p["text"])
             elif it["direction"] == "bus":
-                if self.bus:
-                    self.bus.import_msg(p, approved=True)
+                b = self.relay_bus if (p.get("guest") and self.relay_bus) else self.bus
+                if b:
+                    b.import_msg(p, approved=True)
             else:
                 self.deliver_inbound(p)
             A.mark_done(it["id"])
@@ -915,6 +1073,36 @@ class Bridge:
             if cmd == "/start" or not n:
                 reply(f"Approval requests will arrive here.{f' Sent {n} waiting.' if n else ' Nothing is waiting.'} "
                       "/settings shows your switches; /help explains everything.")
+            return
+        if private and is_owner and cmd == "/catchup":
+            secs = A.parse_duration(arg) if arg else None
+            since = time.time() - secs if secs else A.kv_get("owner_seen") or time.time() - 86400
+            return self.research.catchup(min(since, time.time() - 600), reply)
+        if cmd == "/version":
+            from . import __version__
+            vs = A.kv_get("versions", {})
+            return reply(f"{self.cfg.get('owner_name') or self.cfg['machine']}: aict {__version__}"
+                         + ("".join(f"\n  {w}: {v}" for w, v in sorted(vs.items())) if is_owner and vs else ""))
+        if cmd in ("/q", "/question") and not private:
+            label = m.get("from", {}).get("first_name") or "someone"
+            rt = m.get("reply_to_message") or {}
+            if rt and rt.get("message_id") != thread:
+                self.research.ask(rt["message_id"], arg or (rt.get("text") or rt.get("caption")), label, thread)
+            elif arg:
+                self.research.ask(m["message_id"], arg, label, thread)
+            return
+        if cmd == "/done" and not private:
+            rt = (m.get("reply_to_message") or {}).get("message_id")
+            if rt and not self.research.close(rt, m.get("from", {}).get("first_name") or "someone"):
+                parent = A.coord_for(self.chat, rt)        # /done on an answer closes the question it answers
+                rows = self.features.q("SELECT reply_to FROM messages WHERE id=?", (parent,)) if parent else []
+                up = A.tg_for(self.chat, rows[0]["reply_to"]) if rows and rows[0]["reply_to"] else None
+                if up:
+                    self.research.close(up, m.get("from", {}).get("first_name") or "someone")
+            return
+        if cmd == "/questions":
+            if mine or self.features.elected():
+                reply(self.research.board_text())
             return
         if private and is_owner and cmd in ("/settings", "/inbound", "/mode"):
             bits = arg.split()

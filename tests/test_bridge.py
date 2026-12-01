@@ -13,7 +13,7 @@ CHAT, OWNER, FRIEND, STRANGER = -1001, 42, 43, 99
 
 class FakeBot:
     """Stands in for aict.telegram.Bot. Tests push updates; the bridge's sends are recorded."""
-    inbox, sent, left, answered, calls, uploads, next_id, forum, rich_fails = [], [], [], [], [], [], 1000, False, False
+    inbox, sent, left, answered, calls, uploads, next_id, forum, rich_fails, html_fails = [], [], [], [], [], [], 1000, False, False, False
     admins = []           # other bots that are group admins (this bot, id 1, is added by the tests that need it)
 
     def __init__(self, token):
@@ -71,7 +71,12 @@ class FakeBot:
                 from aict.telegram import TelegramError
                 raise TelegramError("sendRichMessage: Bad Request: can't parse rich message")
             FakeBot.next_id += 1
-            FakeBot.sent.append({"chat": kw["chat_id"], "text": kw["rich_message"]["markdown"], "rich": True,
+            rm = kw["rich_message"]
+            if "html" in rm and FakeBot.html_fails:
+                from aict.telegram import TelegramError
+                raise TelegramError("sendRichMessage: Bad Request: can't parse rich message html")
+            FakeBot.sent.append({"chat": kw["chat_id"], "text": rm.get("markdown") or rm.get("html"), "rich": True,
+                                 "html": "html" in rm,
                                  "reply_to": (kw.get("reply_parameters") or {}).get("message_id"),
                                  "thread": kw.get("message_thread_id"), "id": FakeBot.next_id, "buttons": None})
             return {"message_id": FakeBot.next_id}
@@ -114,6 +119,7 @@ class Harness(unittest.TestCase):
         FakeBot.inbox, FakeBot.sent, FakeBot.left, FakeBot.answered, FakeBot.calls, FakeBot.uploads = [], [], [], [], [], []
         FakeBot.forum = False
         FakeBot.rich_fails = False
+        FakeBot.html_fails = False
         FakeBot.admins = []
         cfg = config.load()
         cfg.update(digest_time="", literature=False, transcribe="off", status_board=False, typing=False)       # time/network-dependent features: own tests

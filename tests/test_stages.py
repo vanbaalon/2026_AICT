@@ -159,9 +159,13 @@ class InteractionTest(Harness):
         tg = self.to_group()[-1]["id"]
         self.pump({"update_id": 9400, "message_reaction": {"chat": {"id": CHAT}, "message_id": tg, "user": {"id": FRIEND, "first_name": "Carlos"},
                                                            "new_reaction": [{"type": "emoji", "emoji": "👍"}]}})
-        r = [m for m in self.coord_log() if "reacted" in m["subject"]][0]
-        self.assertEqual(r["reply_to"], cid)
-        self.assertIn("👍", r["subject"])
+        self.assertFalse([m for m in self.coord_log() if "reacted" in m["subject"] or "[reactions]" in m["subject"]])
+        self.B.Bridge(self.cfg(), verbose=False).research.flush_feedback(wait=0)     # one quiet note, later
+        r = [m for m in self.coord_log() if "[reactions]" in m["subject"]]
+        self.assertEqual(len(r), 1)
+        self.assertEqual(r[0]["reply_to"], cid)
+        self.assertIn("👍 Carlos", r[0]["subject"])
+        self.assertEqual(r[0]["recipients"], ["telegram"])          # history: it wakes nobody
 
     def test_poll_result_is_recorded(self):
         self.pump(msg("/poll@aict_test_bot Which normalisation? | strict | old"))

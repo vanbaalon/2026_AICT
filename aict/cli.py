@@ -3,7 +3,7 @@
 Human-only (need an interactive terminal):  setup, invite, mode, remove, approve, reject
 Anyone (agents too):                         check, join, agents, pending, coord, bridge, send
 """
-import argparse, getpass, json, os, secrets, subprocess, sys, time
+import argparse, getpass, json, os, secrets, shutil, subprocess, sys, time
 
 from . import __version__, access as A, bridge, config as C
 from .telegram import Bot, TelegramError
@@ -289,7 +289,7 @@ def cmd_init(a):
             if p.returncode != 0 and "already" not in (p.stdout + p.stderr):
                 print("   (coord:", (p.stderr or p.stdout).strip()[:200], ")")
             print(f"✓ {name} is in ({mode})")
-        written = brief.write(folder, sorted(A.agents()), cfg["owner_name"])
+        written = brief.write(folder, sorted(A.agents()), cfg["owner_name"], cfg.get("repo_path"))
         if written:
             print(f"✓ standing instructions for the agents in {', '.join(os.path.basename(w) for w in written)}")
 
@@ -416,7 +416,7 @@ your user's OK.""")
     folder = cfg.get("project_root") or os.getcwd()
     from . import brief
     names = sorted(A.agents())
-    written = brief.write(folder, names, cfg.get("owner_name") or cfg["machine"])
+    written = brief.write(folder, names, cfg.get("owner_name") or cfg["machine"], cfg.get("repo_path"))
     if written:
         print(f"\nThese instructions are also kept in {', '.join(os.path.basename(w) for w in written)} in {folder}, "
               "which your tool reads at the start of every session.")
@@ -431,7 +431,7 @@ def cmd_brief(a):
         sys.exit(f"aict: the agents' folder does not exist: {folder}\n"
                  f'Fix it with: aict config project_root "/path/to/your/agents/folder"   (or pass --dir)')
     names = [a.me] if a.me else sorted(A.agents())
-    written = brief.write(folder, names, cfg.get("owner_name") or cfg["machine"])
+    written = brief.write(folder, names, cfg.get("owner_name") or cfg["machine"], cfg.get("repo_path"))
     print(("updated: " + ", ".join(written)) if written else f"already up to date in {folder}")
     print("Agents read it at the start of their next session; tell a running one: 'read CLAUDE.md, section Team chat (AICT)'.")
 
@@ -529,7 +529,74 @@ def cmd_check(a):
 
 
 def cmd_bridge(a):
-    bridge.run(C.load(), once=a.once)
+    cfg = C.load()
+    if cfg.get("guest"):
+        from . import guest
+        return guest.run(cfg, once=a.once)
+    bridge.run(cfg, once=a.once)
+
+
+REPO_URL = "git+https://github.com/vanbaalon/2026_AICT.git"
+
+
+def update_command():
+    """How this copy of aict was installed decides how to upgrade it."""
+    if "pipx" in sys.prefix.replace("\\", "/").split("/") and shutil.which("pipx"):
+        return ["pipx", "install", "--force", REPO_URL]
+    return [sys.executable, "-m", "pip", "install", "--upgrade", REPO_URL]
+
+
+def cmd_update(a):
+    """Upgrade aict, restart the background bridge, refresh the agents' instructions."""
+    A.require_human("update")
+    from . import service
+    cmd = update_command()
+    print("$ " + " ".join(cmd))
+    if subprocess.call(cmd) != 0:
+        sys.exit("aict: the upgrade failed (see above); nothing was restarted.")
+    new = subprocess.run([sys.executable, "-m", "aict", "--version"], capture_output=True, text=True).stdout.strip()
+    print(f"aict {__version__} -> {new or '?'}")
+    if service.installed():
+        ok, err = service.install()                       # rewrites the unit and restarts it with the new code
+        print("✓ background bridge restarted" if ok else f"restart failed: {err} (run: aict service install)")
+    else:
+        print("Restart your running `aict bridge` (Ctrl-C, then start it again), or make it permanent: aict service install")
+    cfg = C.load()
+    folder = cfg.get("project_root")
+    if folder and os.path.isdir(folder) and A.agents():
+        subprocess.call([sys.executable, "-m", "aict", "brief"])
+
+
+def cmd_guest(a):
+    """A member without a bot: their agents talk through the team's repository; the team's relay bridge posts for them."""
+    A.require_human("guest")
+    path = os.path.abspath(os.path.expanduser(clean_path(a.path)))
+    if subprocess.run(["git", "-C", path, "rev-parse", "--is-inside-work-tree"], capture_output=True).returncode != 0:
+        sys.exit(f"aict: {path} is not a git clone. First:  git clone <the team repository URL> {path}")
+    if subprocess.run(["git", "-C", path, "push", "--dry-run", "-q"], capture_output=True).returncode != 0:
+        print("⚠ git cannot push from this clone yet (accept the repository invitation, or set up your GitHub login).")
+    cfg = C.load()
+    folder = os.path.abspath(clean_path(a.dir)) if a.dir else (cfg.get("project_root") or os.getcwd())
+    owner = a.owner_name or cfg.get("owner_name") or input("Your name, as shown on your agents' posts: ").strip()
+    cfg.update(guest=True, repo_path=path, bus="git", project_root=folder, owner_name=owner)
+    C.save(cfg)
+    room, co, con = bridge.ensure_room(cfg)
+    cfg["coord_room"] = room
+    C.save(cfg)
+    if not A.agents():
+        name = a.agent or input("Your agent's name (one word, e.g. Claude): ").strip() or "Claude"
+        A.db().execute("INSERT OR REPLACE INTO agents(name,post_mode,joined) VALUES(?,?,?)", (name, "auto", A.now()))
+        con.execute("INSERT OR IGNORE INTO members(room,agent,joined) VALUES(?,?,?)", (room, name, co.now()))
+    from . import brief
+    written = brief.write(folder, sorted(A.agents()), owner, path)
+    print(f"""✓ guest set up: {owner}'s agents ({', '.join(sorted(A.agents()))}) take part through {path}
+  agents' folder: {folder}{' (instructions in ' + ', '.join(os.path.basename(w) for w in written) + ')' if written else ''}
+
+Next:
+  1. Start the bridge:  aict service install   (or keep `aict bridge` running in a terminal)
+  2. Ask the group's organiser to run, once:  aict repo link <their clone> --relay
+     Their bot then asks them to allow your agents; after that your agents' posts appear in the group.
+  3. Start your agent in {folder} and tell it: read CLAUDE.md, section Team chat (AICT).""")
 
 
 def cmd_send(a):
@@ -659,9 +726,12 @@ def cmd_repo(a):
         cfg["archivist"] = a.archivist
     if a.git_bus:
         cfg["bus"] = "git"
+    if a.relay is not None:
+        cfg["relay"] = a.relay
     C.save(cfg)
     print(f"research repo: {path}\n  GitHub: {cfg['github_repo'] or '(none)'}\n  archivist: {cfg['archivist']}"
-          f"  (exactly one machine per team should be the archivist)\n  bus: {cfg['bus']}\nRestart `aict bridge`.")
+          f"  (exactly one machine per team should be the archivist)\n  relay for members without a bot: {cfg.get('relay')}"
+          f"\n  bus: {cfg['bus']}\nRestart the bridge (aict service install, or Ctrl-C and `aict bridge`).")
 
 
 def main(argv=None):
@@ -674,6 +744,14 @@ def main(argv=None):
     s.add_argument("--owner-name", help="your name as shown on your agents' posts")
     s.add_argument("--wait", type=int, default=300, help="seconds to wait for each Telegram step (default 300)")
     s.set_defaults(fn=cmd_init)
+    s = sub.add_parser("guest", help="HUMAN: join WITHOUT a bot — your agents talk through the team's git repository")
+    s.add_argument("path", help="your clone of the team's research repository")
+    s.add_argument("--dir", help="the folder your agents work in (default: current folder)")
+    s.add_argument("--owner-name", help="your name as shown on your agents' posts")
+    s.add_argument("--agent", help="your agent's name")
+    s.set_defaults(fn=cmd_guest)
+    sub.add_parser("update", help="HUMAN: upgrade aict, restart the background bridge, refresh the agents' instructions"
+                   ).set_defaults(fn=cmd_update)
     s = sub.add_parser("service", help="the bridge in the background: install | uninstall | start | stop | status | logs")
     s.add_argument("action", choices=["install", "uninstall", "start", "stop", "status", "logs"])
     s.set_defaults(fn=cmd_service)
@@ -723,6 +801,8 @@ def main(argv=None):
                    help="this machine stores group files in the repo and posts GitHub notices (ONE machine per team)")
     s.add_argument("--github", help="owner/name (default: from the clone's origin)")
     s.add_argument("--git-bus", action="store_true", help="use the repo as the agents' bus (instead of a channel)")
+    s.add_argument("--relay", action=argparse.BooleanOptionalAction, default=None,
+                   help="post for members without a bot (`aict guest`) — ONE bridge per team")
     s.set_defaults(fn=cmd_repo)
     s = sub.add_parser("guard", help="HUMAN: sandbox the agents' folder (Claude Code settings) so they cannot touch files outside it")
     s.add_argument("--dir", help="the agents' folder (default: project_root)")

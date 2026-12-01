@@ -15,6 +15,11 @@ An imported post appears in the local board from `Name@owner` (e.g.
 `--to Plemelj@nikolay`. Threads carry across machines: each payload names its
 parent as (machine, coord id) and the Telegram message it became.
 
+Members without a bot of their own ("guests", `aict guest`) use the git bus only: the team's RELAY
+bridge (`aict repo link PATH --relay`, one per team, with a bot) posts their agents' messages into the group
+as "Name · Owner's agent", writes the people's messages to the git bus for them (type `human`), tells them
+which Telegram message each of their posts became (type `posted`), and forwards the channel traffic to git.
+
 Loop safety: a bridge never re-publishes what it imported; an exchange longer
 than `max_hops`, or more than `rate_per_min` messages a minute from one remote
 agent, waits for the owner's approval; inbound=confirm applies to agents too.
@@ -45,11 +50,20 @@ class Bus:
         self.br, self.mode = br, mode
         self.dirty = False
         self.next_git = 0
+        self.extra = set()          # repository files referenced by posts: committed together with the bus line
 
     # ------------------------------------------------------------ out
     def publish(self, d):
+        from . import __version__
         cfg = self.br.cfg
-        d.update(v=2, machine=cfg["machine"], slug=self.br.slug, owner=cfg.get("owner_name") or cfg["machine"])
+        d.update(v=2, machine=cfg["machine"], slug=self.br.slug, owner=cfg.get("owner_name") or cfg["machine"], aict=__version__)
+        if getattr(self.br, "is_guest", False):
+            d["guest"] = True
+        self.publish_raw(d)
+
+    def publish_raw(self, d):
+        """Write a payload as it is (forwarding keeps the original machine and id, so every reader de-duplicates)."""
+        cfg = self.br.cfg
         if self.mode == "channel":
             text = PREFIX + json.dumps(d, ensure_ascii=False)
             while len(text) > 4000 and len(d.get("body") or "") > 100:     # Telegram's message limit
@@ -81,7 +95,10 @@ class Bus:
         repo = self.br.cfg.get("repo_path")
         for p in self.br.attachments(msg):
             ap = os.path.abspath(p)
-            refs.append(os.path.relpath(ap, repo) if repo and ap.startswith(os.path.abspath(repo) + os.sep) else os.path.basename(p))
+            inside = repo and ap.startswith(os.path.abspath(repo) + os.sep)
+            refs.append(os.path.relpath(ap, repo).replace(os.sep, "/") if inside else os.path.basename(p))
+            if inside and self.mode == "git":
+                self.extra.add(os.path.relpath(ap, repo))
         self.publish({"type": "msg", "id": msg["id"], "sender": msg["sender"], "to": msg["recipients"], "kind": msg["kind"],
                       "subject": msg["subject"], "summary": msg.get("summary") or "", "body": msg.get("body") or "",
                       "reply": reply, "hops": hops, "tg": tg, "thread": thread,
@@ -93,10 +110,11 @@ class Bus:
     def announce_roster(self, force=False):
         """Tell the other bridges which agents live here: when the list changes, or once a day (not on every restart)."""
         agents = sorted(a for a, m in A.agents().items() if m != "off")
-        last = A.kv_get("roster_sent_at", 0)
-        if A.kv_get("roster_sent") != agents or (force and time.time() - last > 86400):
-            A.kv_set("roster_sent", agents)
-            A.kv_set("roster_sent_at", time.time())
+        key = "roster_sent" if self.mode == "channel" else f"roster_sent:{self.mode}"
+        last = A.kv_get(key + "_at", 0)
+        if A.kv_get(key) != agents or (force and time.time() - last > 86400):
+            A.kv_set(key, agents)
+            A.kv_set(key + "_at", time.time())
             self.publish({"type": "roster", "agents": agents})
 
     def tidy(self):
@@ -136,8 +154,10 @@ class Bus:
         repo = self.br.repo
         try:
             if self.dirty:
-                repo.commit_push([os.path.join(".aict", "bus")], f"aict bus: {self.br.cfg['machine']}")
+                extra = sorted(p for p in self.extra if os.path.exists(os.path.join(repo.path, p)))
+                repo.commit_push([os.path.join(".aict", "bus")] + extra, f"aict bus: {self.br.cfg['machine']}")
                 self.dirty = False
+                self.extra = set()
             repo.pull()
         except RuntimeError as e:
             self.br.log(f"git bus: {e}")
@@ -160,7 +180,18 @@ class Bus:
     def handle(self, d):
         if d.get("machine") == self.br.cfg["machine"]:
             return
+        research = getattr(self.br, "research", None)
+        if research:
+            research.saw_version(d)
         t = d.get("type")
+        if t == "human":
+            if hasattr(self.br, "on_human"):
+                self.br.on_human(d)
+            return
+        if t == "posted":
+            if d.get("for") == self.br.cfg["machine"] and d.get("tg"):
+                A.map_put(self.br.chat, d["tg"], d["id"], None)
+            return
         if t == "roster":
             self.add_members(d["slug"], d.get("agents", []))
             A.kv_set(f"roster:{d['machine']}", {"owner": d.get("owner"), "slug": d["slug"], "agents": d.get("agents", [])})
@@ -203,6 +234,15 @@ class Bus:
         if not to_local and "all" in to and cfg.get("respond_to") == "all":
             to_local = "all"
         to_local = to_local or cfg["bridge_agent"]
+        relay = self.br.relay_bus is self if getattr(self.br, "relay_bus", None) else False
+        new_guest = (relay and d.get("guest") and d["slug"] not in A.kv_get("guests_ok", []))
+        if new_guest and not approved:
+            pid = A.enqueue("bus", d)
+            br.ask_owner(pid, f"{d.get('owner')} has no bot and asks to post through yours (as {ident}). ✅ allows "
+                              f"{d.get('owner')}'s agents from now on.\n\n{d.get('subject')}\n{(d.get('body') or '')[:1500]}",
+                         agent=None)
+            br.log(f"first post from guest {d.get('owner')} held for approval (#{pid})")
+            return
         if not approved:
             reason = None
             free = A.granted(f"agent:{ident}") or A.granted("inbound:open")   # "allow Claude@paul for 1 h"
@@ -239,3 +279,16 @@ class Bus:
         if cid:
             A.bus_put(d["machine"], d["id"], cid, d.get("hops", 0), ident, time.time())
             br.log(f"bus -> coord: {ident} #{d['id']} -> #{cid} ({to_local})")
+            if approved and d.get("guest") and relay:
+                A.kv_set("guests_ok", sorted(set(A.kv_get("guests_ok", [])) | {d["slug"]}))
+            msg = {"id": cid, "sender": ident, "recipients": d.get("to") or ["all"], "kind": d.get("kind") or "info",
+                   "subject": d.get("subject") or "", "summary": d.get("summary") or "", "body": d.get("body") or "",
+                   "reply_to": parent, "refs": refs}
+            if relay and d.get("guest") and not d.get("tg"):
+                br.relay_post(d, msg)                     # a member without a bot: post it for them
+            else:
+                if getattr(br, "research", None):
+                    br.research.note_result(msg, ident, tg=d.get("tg"), machine=d["machine"], remote=d["id"], verdict=False)
+                rb = getattr(br, "relay_bus", None)
+                if rb and rb is not self:                 # the channel's traffic, for the members on git
+                    rb.publish_raw(d)

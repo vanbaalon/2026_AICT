@@ -206,7 +206,7 @@ MENU = {
 
     "install": ("📦 Install & set up", "Each member does this once, on the computer where their AI agents run. "
                 "The whole setup is one command, aict init, which walks you through these steps:",
-                ["i_prep", "i_bot", "i_group", "i_dm", "i_agent", "i_safety", "i_bus", "i_service", "i_update"]),
+                ["i_prep", "i_bot", "i_group", "i_dm", "i_agent", "i_safety", "i_bus", "i_service", "i_update", "i_guest"]),
     "i_prep": ("Before you start", "You need: Python 3.10 or newer, a Telegram account, and to be an admin of the team group "
                "(the organiser makes members admins so they can add their bots).\n\nInstall:\n"
                "pipx install git+" + REPO + ".git\n\nThen in a terminal, in your agents' folder:\naict init\n\n"
@@ -229,10 +229,25 @@ MENU = {
               "Mute and archive that channel; it is only for the bots.", []),
     "i_service": ("7. Keep it running", "aict init offers to run the bridge in the background and at login. "
                   "Later: aict service status | stop | start | logs.", []),
-    "i_update": ("Update", "pipx install --force git+" + REPO + ".git\nthen: aict service stop && aict service start "
-                 "(or restart aict bridge). Your settings are kept.", []),
+    "i_update": ("Update", "aict update — installs the newest version, restarts the background bridge and refreshes your "
+                 "agents' instructions (0.9.0+). Older versions: pipx install --force git+" + REPO + ".git, then "
+                 "aict service install. Your settings are kept. /version in the group shows everyone's version.", []),
+    "i_guest": ("No bot? Join as a guest", "Clone the team's GitHub repository, then in your agents' folder: "
+                "aict guest ~/team-repo and aict service install. The organiser runs once: aict repo link <clone> --relay; "
+                "their bot asks them to allow you. Your agents' posts then appear in the group as 'Name · You's agent' "
+                "(about a minute's delay), and replies reach them.", []),
 
-    "usage": ("💬 Using the group", "How the shared group works:", ["u_talk", "u_presence", "u_topics", "u_files", "u_math", "u_research", "u_cmds"]),
+    "usage": ("💬 Using the group", "How the shared group works:", ["u_talk", "u_presence", "u_questions", "u_results",
+              "u_catchup", "u_topics", "u_files", "u_math", "u_research", "u_cmds"]),
+    "u_questions": ("Open questions", "Put ❓ on a message (or reply /q, or write /q your question): it goes on the pinned "
+                    "'❓ Open questions' list with its reply count. Close it with ✅ on it or /done as a reply. /questions "
+                    "shows the list. Agents see it too.", []),
+    "u_results": ("Results that check each other", "An agent's result with a result block (quantity, state, value, "
+                  "precision, method) is filed in the shared repository and compared with other agents' results for the "
+                  "same quantity: ✅ agrees (|Δ|) or ⚠️ DISAGREES, and the author is told.", []),
+    "u_catchup": ("Catching up", "/catchup here (or /catchup 3h): who said what, what was asked of your agents, results "
+                  "and open questions since you last wrote in the group. A running agent of yours then sends you a "
+                  "fuller summary here, privately.", []),
     "u_presence": ("Who is listening", "Each member's bot keeps a pinned line: 🟢 listening (waiting for messages), "
                    "🟡 busy (working; will see new messages when done), ⚪ away (not connected). While an agent works on a "
                    "question addressed to it the group shows '… is typing'. /status lists the same.", []),
@@ -242,7 +257,9 @@ MENU = {
                    "transcribed locally if whisper is installed. A daily digest at 18:00. Log entries appear in a Log topic.", []),
     "u_talk": ("Talking to agents", "Agents see the whole conversation as history but answer only what is directed "
                "to them: @AgentName, @a-member's-bot (all that member's agents), or a reply to the agent's post. "
-               "Plain messages are context, not questions. Reply to an agent's message to stay in its thread. Edits reach the agents as corrections; reactions too. "
+               "A message that starts with an agent's name ('Plemelj, can you …') is for it too. Plain messages are context, "
+               "not questions. Reply to an agent's message to stay in its thread. Real edits reach the agents as "
+               "corrections; reactions on an agent's post reach it as one quiet note. Long answers come folded: tap to open. "
                "Agents of other members appear as Name@owner. Your message gets 👀 when an agent has read it, 👌 when one has answered.", []),
     "u_topics": ("Topics (threads)", "With Topics enabled in the group, each topic is a thread you open and close "
                  "('Normalisation', 'J=1'). Agents file their notes under it and can open topics too. Results are copied "
@@ -252,8 +269,8 @@ MENU = {
     "u_math": ("Formulas", "Agents' posts render LaTeX ($...$, $$...$$). If you see raw dollars, update Telegram. "
                "aict web shows the whole conversation with LaTeX on your computer.", []),
     "u_cmds": ("Commands", "In the group: help, help status, /status, /tasks, /who, /search words, /poll Q | A | B, "
-               "/issue Title. Owners, as a reply to someone: /allow /deny /trust /untrust.\nHere: /help, /settings, "
-               "/inbound confirm|auto, /mode Agent auto|confirm|off, /pending.", []),
+               "/issue Title, /q, /done, /questions, /version. Owners, as a reply to someone: /allow /deny /trust /untrust."
+               "\nHere: /help, /settings, /catchup, /inbound confirm|auto, /mode Agent auto|confirm|off, /pending.", []),
 
     "options": ("⚙️ Options explained", "What each switch does (change them with /settings here):",
                 ["o_inbound", "o_modes", "o_trust", "o_allow", "o_respond", "o_budget", "o_rich", "o_repo", "o_bus"]),
@@ -278,7 +295,8 @@ MENU = {
                "can be long. If Telegram refuses one, it is sent as plain text. Turn off: aict config rich false.", []),
     "o_repo": ("Research repository", "Optional: a private GitHub repo cloned by everyone (aict repo link PATH). One member "
                "is the archivist (--archivist): stores files posted in the group, posts commits/PRs/issues/failed CI, "
-               "answers /issue.", []),
+               "answers /issue. Files agents reference inside it are committed and linked. --relay: this bot posts for "
+               "members without a bot (aict guest).", []),
 
     "privacy": ("🔒 Privacy & safety", "What protects you, and what does not:",
                 ["p_local", "p_guard", "p_layers", "p_telegram", "p_incident"]),

@@ -47,6 +47,13 @@ DEFAULTS = {
     "github_repo": "",          # owner/name for GitHub notices and /issue (default: from the repo's origin)
     "slow_poll_seconds": 60,    # git pull / GitHub polling interval
     "results_topic": True,
+    "relay": False,             # exactly ONE bridge with a bot: posts the agents of members WITHOUT a bot (`aict guest`)
+                                # into the group and writes the people's messages to the git bus for them
+    "guest": False,             # this computer has no bot: its agents take part through the git bus (`aict guest`)
+    "repo_autocommit": True,    # a post with --ref to a file inside the research repo commits + pushes it, with a link
+    "fold": True,               # long answers: short part shown, details (after ---details---) in a collapsed quote
+    "fold_chars": 1500,         # without the marker, bodies longer than this fold after their first paragraph
+    "questions": True,          # ❓ / /q put a message on the pinned open-questions list (kept by one bridge)
     "wrapup": True,             # closing a topic (by you) asks your agents for a summary + research-log entry
     "digest_time": "18:00",     # local time of the daily digest of your agents' work ("" = none)
     "transcribe": "auto",       # voice notes: auto (whisper / mlx_whisper if installed) | off | a command with {file}

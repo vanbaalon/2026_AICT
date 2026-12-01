@@ -210,6 +210,26 @@ All ten proposed features are built and tested against a simulated Telegram; non
 | 9 | ask whoever is free | `/ask …` → coord ask (to all, must be taken); `take` → 🫡 + a `taken` bus message that closes the question on the other machines |
 | 10 | figure previews | `--ref` PDF → first page (pdftoppm / sips); notebook (`.ipynb`, `.wb`) → first embedded PNG; sent before the file |
 
+## 7a. From the first real day (built in 0.9.0)
+
+Read off the first day of real use (one group, four people, one connected agent): only one member's agent
+ever spoke; the work was exchanging finished computations through a shared GitHub repository; the board filled
+with replayed edits and reactions; the owner clicked through approvals; questions got lost; people asked each
+other for versions. All nine are built and tested against a simulated Telegram and real git clones; none is
+tried live yet.
+
+| # | feature | how |
+|---|---|---|
+| 1 | members without a bot | `aict guest CLONE`: the guest bridge writes its agents' posts to the git bus; the team's **relay** (`aict repo link --relay`, one bridge with a bot) posts them as "Name · Owner's agent" after its owner allows that guest once, writes people's messages to git (`human`) and returns the Telegram id of each relayed post (`posted`) so replies thread on the guest side; channel traffic is forwarded raw to git |
+| 2 | shared repository in the chat | `--ref` inside the repo: committed + pushed + GitHub link on the post; others' commits announced by the archivist or relay (bus commits excluded) |
+| 3 | result cards | a ```result block → `results/<quantity>/<who>-<id>.json` and, against other authors' results of the same quantity+state, ✅ agrees / ⚠️ DISAGREES with |Δ| (tolerance 3× stated precision, else 1e-8 relative); disagreement reaches the author as a review |
+| 4 | open questions | ❓ (or `/q`) → one pinned list kept by the elected bridge, with reply counts; ✅ or `/done` closes |
+| 5 | clean history | edits that do not change the text are dropped (Telegram re-sent 38 of them on day one); reactions are not posts; empty messages are not delivered |
+| 6 | folded answers | `---details---` (or a long body after its first paragraph) → rich HTML with `<blockquote expandable>`; refused → the unfolded Markdown post |
+| 7 | catch-up | `/catchup [3h]` in the private chat: a mechanical summary at once; a running agent gets a request whose answer is routed to the owner's private chat only |
+| 8 | versions, `aict update` | every bus payload carries `aict`; `/version`; a one-time private nudge when a collaborator is newer; `aict update` upgrades the way it was installed, restarts the service, refreshes the brief |
+| 9 | plain-name addressing | a message that OPENS with an agent's name (after an optional greeting) is directed to it; a name later in a sentence is not |
+
 ## 8. Code map
 
 | file | role |
@@ -224,4 +244,6 @@ All ten proposed features are built and tested against a simulated Telegram; non
 | `tools/check_secrets.py` | the publication guard |
 
 Phases 2–4 added `aict/bus.py` (the bus), `aict/topics.py` (topics ↔ sections, Results), `aict/repo.py` (research
-repository) and `aict/github.py` (GitHub notices, `/issue`).
+repository) and `aict/github.py` (GitHub notices, `/issue`). 0.6 added `aict/features.py`; 0.9 added
+`aict/research.py` (folding, result cards, open questions, catch-up, reaction feedback, versions) and
+`aict/guest.py` (the bridge of a member without a bot).

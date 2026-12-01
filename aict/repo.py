@@ -22,13 +22,38 @@ class Repo:
         return p.stdout.strip()
 
     def pull(self):
+        before = self.git("rev-parse", "HEAD", check=False)
         p = subprocess.run(["git", "-C", self.path, "pull", "--ff-only", "-q"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL)
+        if p.returncode == 0 and before:
+            after = self.git("rev-parse", "HEAD", check=False)
+            if after and after != before:
+                self.announce(before, after)
         if p.returncode != 0 and not self.warned:
             self.warned = True
             self.br.log(f"research repo: pull failed ({(p.stderr or '').strip()[:200]}); resolve it in {self.path}")
         elif p.returncode == 0:
             self.warned = False
+
+    def announce(self, before, after):
+        """Others' new work in the shared repository, one line per commit (bus traffic left out). One bridge says it:
+        the archivist or the relay, and only when GitHub notices (which already cover pushes) are off."""
+        br, cfg = self.br, self.br.cfg
+        if not getattr(br, "bot", None) or not (cfg.get("archivist") or cfg.get("relay")) or getattr(br, "github", None):
+            return
+        log = self.git("log", "--no-merges", "--format=%h%x09%an%x09%s", f"{before}..{after}", "--", ".", ":(exclude).aict",
+                       check=False)
+        lines = [l.split("\t", 2) for l in log.splitlines() if l.count("\t") == 2]
+        if not lines:
+            return
+        files = self.git("diff", "--name-only", before, after, "--", ".", ":(exclude).aict", check=False).splitlines()
+        text = "📦 shared repository: " + "; ".join(f"{a}: {s[:80]}" for _, a, s in lines[:5]) + \
+               (f" (+{len(lines) - 5} more)" if len(lines) > 5 else "") + \
+               ("\n" + ", ".join(files[:6]) + (f" … {len(files)} files" if len(files) > 6 else "") if files else "")
+        try:
+            br.bot.send(br.chat, text[:3900], thread=br.topics.special_thread("GitHub"))
+        except Exception as e:                                     # never let a notice break the pull
+            br.log(f"repo notice not sent: {e}")
 
     def commit_push(self, paths, message):
         self.git("add", "--", *paths)
