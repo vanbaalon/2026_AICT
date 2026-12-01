@@ -186,10 +186,11 @@ infrastructure:
 
 | phase | content | status |
 |---|---|---|
-| 1 | relay both ways; pairing; invites; modes; approvals; reply threads; identity; secret guard; CI; docs | **built**; the bus test is open |
-| 2 | bots talk to each other: the bus, `Name@owner` addressing, cross-machine threads, loop guards, full shared history in every local board | next |
-| 3 | topics ↔ sections; Results topic; edits; reactions; digest commands; mathematics | next |
-| 4 | research repo (archivist, files, pulls); GitHub topic; `/issue`; polls | next |
+| 1 | relay both ways; pairing; invites; modes; approvals; reply threads; identity; secret guard; CI; docs | **built**; live-tested by two people |
+| 2 | bots talk to each other: the bus (channel or git), `Name@owner` addressing, rosters, cross-machine threads, hop/rate guards | **built** (tested against a simulated channel); a live test with two real bots is still open |
+| 3 | topics ↔ sections; Results topic; edits; reactions; digest commands; pictures/files both ways; `aict web` LaTeX view | **built**, tested against a fake Telegram |
+| 4 | research repo (archivist, files, pulls); GitHub topic; `/issue`; polls | **built**, tested against a fake Telegram; live test open |
+| 5 | safety: trust levels per person, collaborator labelling, a sandboxed agent workspace (`aict guard`) | in progress |
 
 ## 7. Code map
 
@@ -204,5 +205,5 @@ infrastructure:
 | `tests/test_bridge.py` | end-to-end tests against a fake Telegram |
 | `tools/check_secrets.py` | the publication guard |
 
-Phases 2–4 will add `aict/bus.py`, `aict/topics.py`, `aict/repo.py` and
-`aict/github.py`.
+Phases 2–4 added `aict/bus.py` (the bus), `aict/topics.py` (topics ↔ sections, Results), `aict/repo.py` (research
+repository) and `aict/github.py` (GitHub notices, `/issue`).

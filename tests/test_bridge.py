@@ -13,7 +13,7 @@ CHAT, OWNER, FRIEND, STRANGER = -1001, 42, 43, 99
 
 class FakeBot:
     """Stands in for aict.telegram.Bot. Tests push updates; the bridge's sends are recorded."""
-    inbox, sent, left, answered, next_id = [], [], [], [], 1000
+    inbox, sent, left, answered, calls, uploads, next_id, forum = [], [], [], [], [], [], 1000, False
 
     def __init__(self, token):
         pass
@@ -25,10 +25,25 @@ class FakeBot:
         out, FakeBot.inbox = FakeBot.inbox, []
         return out
 
-    def send(self, chat_id, text, reply_to=None, buttons=None):
+    def send(self, chat_id, text, reply_to=None, buttons=None, thread=None):
         FakeBot.next_id += 1
-        FakeBot.sent.append({"chat": chat_id, "text": text, "reply_to": reply_to, "buttons": buttons, "id": FakeBot.next_id})
+        FakeBot.sent.append({"chat": chat_id, "text": text, "reply_to": reply_to, "buttons": buttons, "id": FakeBot.next_id,
+                             "thread": thread})
         return {"message_id": FakeBot.next_id}
+
+    def upload(self, method, field, path, **kw):
+        FakeBot.uploads.append((method, os.path.basename(path), kw))
+        FakeBot.next_id += 1
+        return {"message_id": FakeBot.next_id}
+
+    def send_file(self, chat, path, caption=None, reply_to=None, thread=None):
+        return self.upload("sendDocument", "document", path, reply_to=reply_to)
+
+    def download(self, file_id, dest):
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "wb") as f:
+            f.write(b"\x89PNG fake")
+        return dest
 
     def answer(self, cid, text=""):
         FakeBot.answered.append(text)
@@ -40,6 +55,15 @@ class FakeBot:
         FakeBot.left.append(chat)
 
     def call(self, method, **kw):
+        FakeBot.calls.append((method, kw))
+        if method == "getChat":
+            return {"is_forum": FakeBot.forum, "type": "supergroup"}
+        if method == "createForumTopic":
+            FakeBot.next_id += 1
+            return {"message_thread_id": FakeBot.next_id}
+        if method == "forwardMessage":
+            FakeBot.next_id += 1
+            return {"message_id": FakeBot.next_id}
         return True
 
 
@@ -64,7 +88,8 @@ class BridgeTest(unittest.TestCase):
         from aict import access, bridge, cli, config
         self.A, self.B, self.CLI, self.C = access, bridge, cli, config
         bridge.Bot = FakeBot
-        FakeBot.inbox, FakeBot.sent, FakeBot.left, FakeBot.answered = [], [], [], []
+        FakeBot.inbox, FakeBot.sent, FakeBot.left, FakeBot.answered, FakeBot.calls, FakeBot.uploads = [], [], [], [], [], []
+        FakeBot.forum = False
         cfg = config.load()
         cfg.update(bot_token="1:fake", chat_id=CHAT, owner_user_id=OWNER, owner_name="Nik",
                    allowed_user_ids=[OWNER, FRIEND], project_root=os.path.join(self.tmp, "proj"),
@@ -90,10 +115,15 @@ class BridgeTest(unittest.TestCase):
             self.CLI.main(["join", code, "--me", name])
         return out.getvalue()
 
-    def agent_post(self, name, subject, to="all", reply_to=None):
-        args = ["post", "--to", to, "--subject", subject, "--summary", "s.", "--body", "b", "--room", self.cfg()["coord_room"]]
+    def agent_post(self, name, subject, to="all", reply_to=None, refs=(), section=None, kind="info"):
+        args = ["post", "--to", to, "--kind", kind, "--subject", subject, "--summary", "s.", "--body", "b",
+                "--room", self.cfg()["coord_room"]]
         if reply_to:
             args += ["--reply-to", str(reply_to)]
+        if section:
+            args += ["--section", str(section)]
+        for r in refs:
+            args += ["--ref", r]
         p = self.B.run_coord(self.cfg(), args, agent=name)
         return int(p.stdout.split("#")[1].split()[0].rstrip(":"))
 
@@ -159,13 +189,13 @@ class BridgeTest(unittest.TestCase):
 
     def test_inbound_auto_addressing_and_strangers(self):
         self.invite_join("Plemelj", "auto")
-        self.pump(msg("hello all"), msg("@Nobody are you there"), msg("@Plemelj run the scan", frm=FRIEND),
+        self.pump(msg("hello all"), msg("@Forman are you there"), msg("@Plemelj run the scan", frm=FRIEND),
                   msg("let me in", frm=STRANGER))
         log = self.coord_log()
         mine = [m for m in log if m["sender"] == "telegram"]
+        # @Forman is an agent on another machine: its own bridge delivers it, this one stays quiet
         self.assertEqual([m["recipients"] for m in mine], [["all"], ["Plemelj"]])
         self.assertFalse(any("let me in" in m["body"] for m in log))
-        self.assertTrue(any("not delivered" in s["text"] for s in self.to_group()))   # @Nobody: sender is told
 
     def test_inbound_confirm(self):
         cfg = self.cfg(); cfg["inbound"] = "confirm"; self.C.save(cfg)
@@ -227,6 +257,164 @@ class BridgeTest(unittest.TestCase):
                 finally:
                     sys.stdin = old
             self.assertIn("interactive terminal", str(e.exception))
+
+
+class SafetyTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="aict-safety-")
+        os.environ["AICT_CONFIG"] = os.path.join(self.tmp, "cfg", "config.json")
+        os.environ.pop("AICT_BOT_TOKEN", None)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_token_lives_in_its_own_file_and_old_configs_migrate(self):
+        from aict import config as C
+        os.makedirs(os.path.dirname(C.config_path()))
+        with open(C.config_path(), "w") as f:                      # a v0.1 config with the token inside
+            json.dump({"bot_token": "1:secret", "chat_id": -5}, f)
+        cfg = C.load()
+        self.assertEqual(cfg["bot_token"], "1:secret")
+        self.assertNotIn("secret", open(C.config_path()).read())
+        self.assertEqual(open(C.token_path()).read(), "1:secret")
+        self.assertEqual(C.load()["bot_token"], "1:secret")
+
+    def test_guard_settings_and_merge(self):
+        from aict import guard, config as C
+        folder = os.path.join(self.tmp, "work")
+        os.makedirs(os.path.join(folder, ".claude"))
+        with open(os.path.join(folder, ".claude", "settings.json"), "w") as f:
+            json.dump({"permissions": {"allow": ["Bash(make *)"], "deny": ["Read(./.env)"]}, "model": "x"}, f)
+        path = guard.install(folder, guard.claude_settings({}, os.path.join(self.tmp, "coord")))
+        s = json.load(open(path))
+        self.assertEqual(s["model"], "x")                          # the user's own settings survive
+        self.assertIn("Bash(make *)", s["permissions"]["allow"])
+        self.assertIn("Read(./.env)", s["permissions"]["deny"])
+        self.assertTrue(s["sandbox"]["enabled"] and not s["sandbox"]["allowUnsandboxedCommands"])
+        self.assertTrue(s["permissions"]["blockWritesOutsideWorkingDirectories"])
+        self.assertIn(C.token_path(), s["sandbox"]["filesystem"]["denyRead"])
+        self.assertTrue(guard.installed(folder))
+        self.assertTrue(os.path.exists(path + ".bak-before-aict-guard"))
+
+
+class StagesTest(BridgeTest):
+    """Topics, pictures, edits, the bus between machines, arming."""
+
+    def section_of(self, cid):
+        _, co, con = self.B.ensure_room(self.cfg())
+        r = con.execute("SELECT s.id, s.title, s.closed FROM msg_sections ms JOIN sections s ON s.id=ms.section WHERE ms.msg=?",
+                        (cid,)).fetchone()
+        return tuple(r) if r else None
+
+    def test_join_prints_aict_arm_line(self):
+        out = self.invite_join("Plemelj", "auto")
+        self.assertIn("aict coord wait --me Plemelj", out)
+        self.assertNotIn("vendor/coord/coord.py", out)
+
+    def test_topics_both_ways(self):
+        FakeBot.forum = True
+        self.invite_join("Plemelj", "auto")
+        self.pump()
+        created = msg("")
+        created["message"].update(message_thread_id=77, forum_topic_created={"name": "Normalisation"})
+        del created["message"]["text"]
+        inside = msg("what is N3?")
+        inside["message"].update(message_thread_id=77, is_topic_message=True)
+        self.pump(created, inside)
+        human = [m for m in self.coord_log() if m["body"] == "what is N3?"][0]
+        sid, title, closed = self.section_of(human["id"])
+        self.assertEqual((title, closed), ("Normalisation", None))
+        # the agent answers in that section -> the message goes into topic 77
+        self.agent_post("Plemelj", "N3 = 2K+", section=sid)
+        self.pump()
+        self.assertEqual(self.to_group()[-1]["thread"], 77)
+        # closing the topic in Telegram closes the section
+        closing = msg("")
+        closing["message"].update(message_thread_id=77, forum_topic_closed={})
+        del closing["message"]["text"]
+        self.pump(closing)
+        self.assertIsNotNone(self.section_of(human["id"])[2])
+        # an agent opens a new section and posts into it -> a new topic; closing it closes the topic
+        p = self.B.run_coord(self.cfg(), ["section", "J=1", "--room", self.cfg()["coord_room"]], agent="Plemelj")
+        new_sid = int(p.stdout.split("S")[1].split()[0])
+        self.agent_post("Plemelj", "starting J=1", section=new_sid)
+        self.pump()
+        self.assertIn(("createForumTopic", {"chat_id": CHAT, "name": "J=1"}), FakeBot.calls)
+        self.B.run_coord(self.cfg(), ["section", "close", str(new_sid)], agent="Plemelj")
+        self.pump()
+        self.assertTrue(any(c[0] == "closeForumTopic" for c in FakeBot.calls))
+
+    def test_agent_sends_a_plot(self):
+        self.invite_join("Plemelj", "auto")
+        self.pump()
+        plot = os.path.join(self.cfg()["project_root"], "plot.png")
+        with open(plot, "wb") as f:
+            f.write(b"\x89PNG")
+        self.agent_post("Plemelj", "here is the plot", refs=["plot.png"])
+        self.pump()
+        text_id = self.to_group()[-1]["id"]
+        self.assertEqual(FakeBot.uploads[-1][0:2], ("sendPhoto", "plot.png"))
+        self.assertEqual(FakeBot.uploads[-1][2]["reply_parameters"]["message_id"], text_id)
+
+    def test_person_sends_a_photo(self):
+        u = msg("")
+        del u["message"]["text"]
+        u["message"].update(caption="the residue plot", photo=[{"file_id": "small", "file_size": 10}, {"file_id": "big", "file_size": 99}])
+        self.pump(u)
+        m = [m for m in self.coord_log() if m["body"] == "the residue plot"][0]
+        refs = json.loads(m["refs"]) if isinstance(m["refs"], str) else m["refs"]
+        self.assertTrue(refs and os.path.isfile(refs[0]), refs)
+
+    def test_edit_becomes_correction(self):
+        u = msg("N3 = 2K")
+        self.pump(u)
+        orig = [m for m in self.coord_log() if m["body"] == "N3 = 2K"][0]
+        e = {"update_id": 9100, "edited_message": dict(u["message"], text="N3 = 2K+")}
+        self.pump(e)
+        fixed = [m for m in self.coord_log() if m["body"] == "N3 = 2K+"][0]
+        self.assertEqual(fixed["reply_to"], orig["id"])
+
+    def bus_cfg(self):
+        cfg = self.cfg(); cfg.update(bus="channel", bus_channel_id=-2002); self.C.save(cfg)
+
+    def payload(self, **kw):
+        d = {"v": 2, "type": "msg", "machine": "carlos-mac", "slug": "carlos", "owner": "Carlos", "id": 5, "sender": "Forman",
+             "to": ["Plemelj@nik"], "kind": "request", "subject": "check the residue", "summary": "Please check it.",
+             "body": "details", "reply": None, "hops": 0, "tg": 4242, "thread": None, "tname": None, "refs": []}
+        d.update(kw)
+        return {"update_id": 9200 + d["id"], "channel_post": {"chat": {"id": -2002, "type": "channel"},
+                                                           "text": "AICT2 " + json.dumps(d)}}
+
+    def test_bus_between_machines(self):
+        self.bus_cfg()
+        self.invite_join("Plemelj", "auto")
+        self.pump()
+        roster = [s for s in FakeBot.sent if s["chat"] == -2002 and '"roster"' in s["text"]]
+        self.assertTrue(roster and "Plemelj" in roster[-1]["text"])
+        self.pump(self.payload())
+        got = [m for m in self.coord_log() if m["sender"] == "Forman@carlos"][0]
+        self.assertEqual(got["recipients"], ["Plemelj"])
+        # Plemelj answers Forman directly; the reply goes to the group (threaded under Forman's Telegram message) and the bus
+        self.agent_post("Plemelj", "residue checked", to="Forman@carlos", reply_to=got["id"])
+        self.pump()
+        g = self.to_group()[-1]
+        self.assertEqual(g["reply_to"], 4242)
+        out = json.loads([s for s in FakeBot.sent if s["chat"] == -2002][-1]["text"][6:])
+        self.assertEqual((out["reply"], out["hops"], out["to"]), ({"m": "carlos-mac", "id": 5}, 1, ["Forman@carlos"]))
+        # the same payload again is ignored; imports are never re-broadcast
+        n = len(self.coord_log())
+        self.pump(self.payload())
+        self.assertEqual(len(self.coord_log()), n)
+
+    def test_bus_hop_limit_needs_approval(self):
+        self.bus_cfg()
+        self.pump(self.payload(id=6, hops=50))
+        self.assertFalse(any(m["sender"] == "Forman@carlos" for m in self.coord_log()))
+        held = self.A.items()
+        self.assertEqual(held[0]["direction"], "bus")
+        self.A.decide(held[0]["id"], "approved")
+        self.pump()
+        self.assertTrue(any(m["sender"] == "Forman@carlos" for m in self.coord_log()))
 
 
 if __name__ == "__main__":

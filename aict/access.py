@@ -26,6 +26,12 @@ CREATE TABLE IF NOT EXISTS pending(id INTEGER PRIMARY KEY AUTOINCREMENT, directi
   created TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', decided TEXT, tg_msg INTEGER);
 CREATE TABLE IF NOT EXISTS msgmap(chat INTEGER NOT NULL, tg INTEGER NOT NULL, coord INTEGER NOT NULL, PRIMARY KEY(chat,tg));
 CREATE INDEX IF NOT EXISTS msgmap_coord ON msgmap(chat, coord);
+CREATE TABLE IF NOT EXISTS topics(chat INTEGER NOT NULL, thread INTEGER NOT NULL, section INTEGER NOT NULL, name TEXT NOT NULL,
+  closed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat, thread));
+CREATE TABLE IF NOT EXISTS busmap(machine TEXT NOT NULL, remote INTEGER NOT NULL, local INTEGER NOT NULL, hops INTEGER NOT NULL,
+  sender TEXT NOT NULL, ts REAL NOT NULL, PRIMARY KEY(machine, remote));
+CREATE INDEX IF NOT EXISTS busmap_local ON busmap(local);
+CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);
 """
 
 
@@ -46,6 +52,8 @@ def db():
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
+    if "thread" not in {r["name"] for r in con.execute("PRAGMA table_info(msgmap)")}:   # v0.1 databases
+        con.execute("ALTER TABLE msgmap ADD COLUMN thread INTEGER")
     return con
 
 
@@ -135,9 +143,10 @@ def mark_done(pid):
 
 
 # ---------------------------------------------------------------- threads: coord message id <-> Telegram message id
-def map_put(chat, tg, coord):
+def map_put(chat, tg, coord, thread=None):
     if tg and coord:
-        db().execute("INSERT OR REPLACE INTO msgmap(chat,tg,coord) VALUES(?,?,?)", (int(chat), int(tg), int(coord)))
+        db().execute("INSERT OR REPLACE INTO msgmap(chat,tg,coord,thread) VALUES(?,?,?,?)",
+                     (int(chat), int(tg), int(coord), thread))
 
 
 def coord_for(chat, tg):
@@ -148,3 +157,65 @@ def coord_for(chat, tg):
 def tg_for(chat, coord):
     r = db().execute("SELECT tg FROM msgmap WHERE chat=? AND coord=? ORDER BY tg LIMIT 1", (int(chat), int(coord or 0))).fetchone()
     return r[0] if r else None
+
+
+def tg_and_thread_for(chat, coord):
+    r = db().execute("SELECT tg, thread FROM msgmap WHERE chat=? AND coord=? ORDER BY tg LIMIT 1",
+                     (int(chat), int(coord or 0))).fetchone()
+    return (r[0], r[1]) if r else (None, None)
+
+
+def thread_of_tg(chat, tg):
+    r = db().execute("SELECT thread FROM msgmap WHERE chat=? AND tg=?", (int(chat), int(tg or 0))).fetchone()
+    return r[0] if r else None
+
+
+# ---------------------------------------------------------------- forum topics <-> coord sections
+def topic_for_section(chat, section):
+    return db().execute("SELECT * FROM topics WHERE chat=? AND section=?", (int(chat), section)).fetchone()
+
+
+def topic(chat, thread):
+    return db().execute("SELECT * FROM topics WHERE chat=? AND thread=?", (int(chat), int(thread))).fetchone()
+
+
+def topic_put(chat, thread, section, name, closed=0):
+    db().execute("INSERT OR REPLACE INTO topics(chat,thread,section,name,closed) VALUES(?,?,?,?,?)",
+                 (int(chat), int(thread), int(section), name, int(closed)))
+
+
+def topic_set_closed(chat, thread, closed):
+    db().execute("UPDATE topics SET closed=? WHERE chat=? AND thread=?", (int(closed), int(chat), int(thread)))
+
+
+def topics(chat):
+    return db().execute("SELECT * FROM topics WHERE chat=?", (int(chat),)).fetchall()
+
+
+# ---------------------------------------------------------------- bus bookkeeping
+def bus_seen(machine, remote):
+    return db().execute("SELECT * FROM busmap WHERE machine=? AND remote=?", (machine, int(remote))).fetchone()
+
+
+def bus_put(machine, remote, local, hops, sender, ts):
+    db().execute("INSERT OR REPLACE INTO busmap(machine,remote,local,hops,sender,ts) VALUES(?,?,?,?,?,?)",
+                 (machine, int(remote), int(local), int(hops), sender, ts))
+
+
+def bus_origin(local):
+    """For a local coord id that was imported from the bus: (machine, remote id, hops); else None."""
+    return db().execute("SELECT machine, remote, hops FROM busmap WHERE local=?", (int(local or 0),)).fetchone()
+
+
+def bus_recent(sender, since_ts):
+    return db().execute("SELECT COUNT(*) FROM busmap WHERE sender=? AND ts>=?", (sender, since_ts)).fetchone()[0]
+
+
+# ---------------------------------------------------------------- small persistent values
+def kv_get(k, default=None):
+    r = db().execute("SELECT v FROM kv WHERE k=?", (k,)).fetchone()
+    return json.loads(r[0]) if r else default
+
+
+def kv_set(k, v):
+    db().execute("INSERT OR REPLACE INTO kv(k,v) VALUES(?,?)", (k, json.dumps(v)))

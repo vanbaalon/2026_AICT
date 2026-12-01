@@ -19,6 +19,7 @@ DEFAULTS = {
     "owner_name": "",           # shown on every agent post: "🤖 Plemelj · Nikolay's agent"
     "allowed_user_ids": [],     # Telegram user ids whose messages reach the agents
     "inbound": "auto",          # auto | confirm: do Telegram messages (from others than the owner) need approval
+    "trusted_user_ids": [],     # with inbound=confirm: these people's messages pass without approval (/trust)
     "machine": "",              # short name of this computer, shown on outgoing posts
     "project_root": "",         # folder the agents work in (coord's COORD_ROOT)
     "coord_project": "",        # coord board name (default: derived from project_root)
@@ -27,8 +28,20 @@ DEFAULTS = {
     "bridge_agent": "telegram", # coord identity the bridge posts as
     "forward": "broadcast",     # broadcast = only posts to `all`; everything = also direct messages
     "max_chars": 3500,          # Telegram's hard limit is 4096
-    "bus_channel_id": None,     # EXPERIMENTAL: private channel used to relay between machines
     "poll_seconds": 5,
+    # --- agents on different machines (the bus) ---
+    "bus": "off",               # off | channel | git : how agents reach agents on other machines
+    "bus_channel_id": None,     # bus=channel: private channel where every team bot is admin (`aict setup --bus`)
+    "max_hops": 10,             # an agent<->agent exchange longer than this waits for the owner's approval
+    "rate_per_min": 6,          # more messages per minute from one remote agent also wait for approval
+    # --- files, research repository, GitHub ---
+    "files_dir": "",            # where files posted in the group are saved for the agents (default <project_root>/aict-files)
+    "send_attachments": True,   # an agent post with --ref plot.png sends the picture/file to the group
+    "repo_path": "",            # local clone of the team's private research repository (shared files, git bus)
+    "archivist": False,         # exactly ONE machine per team: stores group files in the repo, runs GitHub notices
+    "github_repo": "",          # owner/name for GitHub notices and /issue (default: from the repo's origin)
+    "slow_poll_seconds": 60,    # git pull / GitHub polling interval
+    "results_topic": True,      # kind=result posts are also forwarded to a pinned "Results" topic
 }
 
 
@@ -44,6 +57,11 @@ def config_path():
     return os.path.join(base, "aict", "config.json")
 
 
+def token_path():
+    """The bot token lives in its own file, so an agent's sandbox can hide it while config.json stays readable."""
+    return os.path.join(os.path.dirname(config_path()), "token")
+
+
 def state_path():
     return os.path.join(os.path.dirname(config_path()), "state.json")
 
@@ -57,6 +75,14 @@ def load():
         pass
     if os.environ.get("AICT_BOT_TOKEN"):
         cfg["bot_token"] = os.environ["AICT_BOT_TOKEN"]
+    elif not cfg.get("bot_token"):
+        try:
+            with open(token_path(), encoding="utf-8") as f:
+                cfg["bot_token"] = f.read().strip()
+        except OSError:
+            pass
+    elif os.path.exists(config_path()):
+        save(cfg)                     # v0.1 kept the token inside config.json: move it to its own file
     if not cfg["machine"]:
         cfg["machine"] = re.sub(r"[^A-Za-z0-9_-]+", "-", socket.gethostname().split(".")[0])[:20] or "machine"
     return cfg
@@ -66,8 +92,13 @@ def save(cfg):
     path = config_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     out = {k: v for k, v in cfg.items() if k in DEFAULTS}
-    if os.environ.get("AICT_BOT_TOKEN") and out.get("bot_token") == os.environ["AICT_BOT_TOKEN"]:
-        out["bot_token"] = ""   # came from the environment: do not persist it
+    token = out.pop("bot_token", "")
+    if token and token != os.environ.get("AICT_BOT_TOKEN"):     # from the environment: never persisted
+        tp = token_path()
+        fd = os.open(tp + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(token)
+        os.replace(tp + ".tmp", tp)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=2)
