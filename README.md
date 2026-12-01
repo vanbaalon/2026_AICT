@@ -268,6 +268,10 @@ system.
 - Start with `@Plemelj`, or `@Plemelj,Forman`, to reach particular agents.
 - Use Telegram's **Reply** to keep a thread together; the agent's answer comes
   back as a reply.
+- **See what happens to your message.** Your message gets a reaction: **👀**
+  once an agent has read it (it is working on it), **👌** once it has answered.
+  Each member's bot reacts for its own agents, so "👀 2" means two agents are on
+  it. To turn this off: `aict config reactions false`.
 - **Edit** a message and the agents receive the correction.
 - **React** (👍 ✅ 👀 …) and the agent sees the reaction on its message.
 

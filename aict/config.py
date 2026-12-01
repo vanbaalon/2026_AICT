@@ -44,7 +44,10 @@ DEFAULTS = {
     "archivist": False,         # exactly ONE machine per team: stores group files in the repo, runs GitHub notices
     "github_repo": "",          # owner/name for GitHub notices and /issue (default: from the repo's origin)
     "slow_poll_seconds": 60,    # git pull / GitHub polling interval
-    "results_topic": True,      # kind=result posts are also forwarded to a pinned "Results" topic
+    "results_topic": True,
+    "reactions": True,          # react on people's messages: 👀 when an agent has read it, 👌 when it has answered
+    "read_reaction": "👀",
+    "done_reaction": "👌",      # kind=result posts are also forwarded to a pinned "Results" topic
 }
 
 

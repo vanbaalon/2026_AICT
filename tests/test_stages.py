@@ -307,3 +307,25 @@ class InitTest(Harness):
         self.assertIn("aict coord wait --me Plemelj", open(os.path.join(root, "CLAUDE.md")).read())
         self.assertTrue(guard.installed(root))
         self.assertIn("Read CLAUDE.md", text)
+
+
+class ProgressReactionTest(Harness):
+    def reactions(self):
+        return [(kw["message_id"], kw["reaction"][0]["emoji"]) for m, kw in FakeBot.calls if m == "setMessageReaction"]
+
+    def test_seen_then_answered(self):
+        self.invite_join("Plemelj", "auto")
+        self.pump()
+        u = msg("what are the notations in the 2D Baxter paper?")
+        tg = u["message"]["message_id"]
+        self.pump(u)
+        self.assertEqual(self.reactions(), [])                 # nobody has read it yet
+        self.B.run_coord(self.cfg(), ["inbox"], agent="Plemelj")    # the agent picks it up
+        self.pump()
+        self.assertEqual(self.reactions(), [(tg, "👀")])
+        human = [m for m in self.coord_log() if m["body"].startswith("what are the notations")][0]
+        self.agent_post("Plemelj", "the notations are ...", reply_to=human["id"])
+        self.pump()
+        self.assertEqual(self.reactions(), [(tg, "👀"), (tg, "👌")])
+        self.pump()                                             # nothing repeated
+        self.assertEqual(len(self.reactions()), 2)

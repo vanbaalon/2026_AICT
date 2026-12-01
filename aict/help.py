@@ -224,7 +224,7 @@ MENU = {
     "usage": ("💬 Using the group", "How the shared group works:", ["u_talk", "u_topics", "u_files", "u_math", "u_cmds"]),
     "u_talk": ("Talking to agents", "Write normally → every member's agents. Start with @Name (or @A,B) → only those. "
                "Reply to an agent's message to stay in its thread. Edits reach the agents as corrections; reactions too. "
-               "Agents of other members appear as Name@owner.", []),
+               "Agents of other members appear as Name@owner. Your message gets 👀 when an agent has read it, 👌 when one has answered.", []),
     "u_topics": ("Topics (threads)", "With Topics enabled in the group, each topic is a thread you open and close "
                  "('Normalisation', 'J=1'). Agents file their notes under it and can open topics too. Results are copied "
                  "to a pinned Results topic.", []),

@@ -275,6 +275,7 @@ class Bridge:
                     except RuntimeError as e:          # one bad update must not drop the rest of the batch
                         self.log("update failed:", e)
                 self.outbound()
+                self.mark_progress()
                 self.deliver_approved()
                 self.topics.sync_closed()
                 if self.bus:
@@ -495,6 +496,45 @@ class Bridge:
                 continue
             self.send_coord_msg(msg, text)
             self.log(f"coord -> tg: #{msg['id']} {msg['sender']}: {msg['subject'][:60]}")
+
+    def mark_progress(self):
+        """Show people what their message's fate is: 👀 once a local agent has read it, 👌 once one has answered."""
+        if not self.cfg.get("reactions", True) or not os.path.exists(self.db):
+            return
+        state = A.kv_get("progress", {})
+        floor = max(0, self.sk.get("last_out", 0) - 300)
+        con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=30)
+        try:
+            bridge_id = self.cfg["bridge_agent"]
+            read = {r[0] for r in con.execute(
+                "SELECT DISTINCT r.msg FROM reads r JOIN messages m ON m.id=r.msg "
+                "WHERE m.sender=? AND m.id>? AND r.agent<>? AND r.agent NOT LIKE '%@%'", (bridge_id, floor, bridge_id))}
+            done = {r[0] for r in con.execute(
+                "SELECT DISTINCT p.id FROM messages a JOIN messages p ON p.id=a.reply_to "
+                "WHERE p.sender=? AND p.id>? AND a.sender<>? AND a.sender NOT LIKE '%@%'", (bridge_id, floor, bridge_id))}
+        except sqlite3.OperationalError:
+            return
+        finally:
+            con.close()
+        changed = False
+        for cid in sorted(read | done):
+            want = "done" if cid in done else "read"
+            if state.get(str(cid)) == want:
+                continue
+            tg, _ = A.tg_and_thread_for(self.chat, cid)
+            if tg:
+                emoji = self.cfg.get("done_reaction" if want == "done" else "read_reaction")
+                try:
+                    self.bot.call("setMessageReaction", chat_id=self.chat, message_id=tg,
+                                  reaction=[{"type": "emoji", "emoji": emoji}])
+                except TelegramError as e:
+                    self.log(f"reaction {emoji} not set: {e}")
+            state[str(cid)] = want
+            changed = True
+        if changed:
+            if len(state) > 1000:
+                state = dict(sorted(state.items(), key=lambda kv: int(kv[0]))[-500:])
+            A.kv_set("progress", state)
 
     def attachments(self, msg):
         if not self.cfg.get("send_attachments"):
