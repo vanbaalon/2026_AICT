@@ -391,8 +391,8 @@ class SafetyTest(unittest.TestCase):
             json.dump({"bot_token": "1:secret", "chat_id": -5}, f)
         cfg = C.load()
         self.assertEqual(cfg["bot_token"], "1:secret")
-        self.assertNotIn("secret", open(C.config_path()).read())
-        self.assertEqual(open(C.token_path()).read(), "1:secret")
+        self.assertNotIn("secret", open(C.config_path(), encoding="utf-8").read())
+        self.assertEqual(open(C.token_path(), encoding="utf-8").read(), "1:secret")
         self.assertEqual(C.load()["bot_token"], "1:secret")
 
     def test_guard_settings_and_merge(self):
@@ -441,14 +441,14 @@ class StagesTest(Harness):
         self.invite_join("Plemelj", "auto")
         root = self.cfg()["project_root"]
         for f in ("CLAUDE.md", "AGENTS.md"):
-            t = open(os.path.join(root, f)).read()
+            t = open(os.path.join(root, f), encoding="utf-8").read()
             self.assertIn("aict coord wait --me Plemelj", t)
         # the user's own text survives, and a second write replaces the section instead of duplicating it
         with open(os.path.join(root, "CLAUDE.md"), "a") as fh:
             fh.write("\nMy own notes.\n")
         from aict import brief
         brief.write(root, ["Plemelj", "Forman"], "Nik")
-        t = open(os.path.join(root, "CLAUDE.md")).read()
+        t = open(os.path.join(root, "CLAUDE.md"), encoding="utf-8").read()
         self.assertEqual(t.count("<!-- aict:start -->"), 1)
         self.assertIn("My own notes.", t)
         self.assertIn("Plemelj, Forman", t)

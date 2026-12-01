@@ -41,6 +41,8 @@ def coord_env(cfg):
     if cfg.get("coord_project"):
         env["COORD_PROJECT"] = cfg["coord_project"]
     env["COORD_AGENT"] = cfg["bridge_agent"]
+    env["PYTHONIOENCODING"] = "utf-8"        # Windows: coord prints Greek letters and emoji; never the legacy code page
+    env["PYTHONUTF8"] = "1"
     return env
 
 
@@ -69,8 +71,8 @@ def run_coord(cfg, args, check=True, agent=None):
     env = coord_env(cfg)
     if agent:
         env["COORD_AGENT"] = agent
-    p = subprocess.run([sys.executable, coord_script(cfg)] + args, env=env,
-                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    p = subprocess.run([sys.executable, coord_script(cfg)] + args, env=env, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
     if check and p.returncode != 0:
         raise RuntimeError(f"coord {' '.join(args[:1])} failed: {(p.stderr or p.stdout).strip()}")
     return p
@@ -80,7 +82,7 @@ def coord_db_path(cfg):
     """Ask coord itself where its board lives, so the two can never disagree."""
     code = "import sys,os; sys.path.insert(0, os.path.dirname(sys.argv[1])); import coord; print(os.environ.get('COORD_DB', coord.DEFAULT_DB))"
     p = subprocess.run([sys.executable, "-c", code, coord_script(cfg)], env=coord_env(cfg),
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise RuntimeError("cannot locate the coord board: " + p.stderr.strip())
     return p.stdout.strip()

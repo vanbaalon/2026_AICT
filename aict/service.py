@@ -46,7 +46,7 @@ def install():
         os.makedirs(os.path.dirname(p["unit"]), exist_ok=True)
         os.makedirs(os.path.dirname(p["log"]), exist_ok=True)
         _run(["launchctl", "unload", p["unit"]])
-        with open(p["unit"], "w") as f:
+        with open(p["unit"], "w", encoding="utf-8") as f:
             f.write(plist)
         r = _run(["launchctl", "load", "-w", p["unit"]])
         return r.returncode == 0, r.stderr.strip()
@@ -71,7 +71,7 @@ Environment=PYTHONUNBUFFERED=1
 WantedBy=default.target
 """
     os.makedirs(os.path.dirname(p["unit"]), exist_ok=True)
-    with open(p["unit"], "w") as f:
+    with open(p["unit"], "w", encoding="utf-8") as f:
         f.write(unit)
     _run(["systemctl", "--user", "daemon-reload"])
     r = _run(["systemctl", "--user", "enable", "--now", "aict-bridge"])

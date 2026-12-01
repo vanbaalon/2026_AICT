@@ -579,7 +579,8 @@ def cmd_coord(a):
     if sys.stdout.isatty():                              # a human: keep the terminal (admin commands need it)
         sys.exit(subprocess.call(cmd, env=env))
     prefix = bridge.coord_cmd_prefix(cfg)
-    p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding="utf-8", errors="replace")
     for line in p.stdout:                                # streamed, so `wait --follow` works
         sys.stdout.write(line.replace(prefix, "aict coord"))
         sys.stdout.flush()

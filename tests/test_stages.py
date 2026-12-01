@@ -55,7 +55,7 @@ class GitBusTest(RepoHarness):
         self.pump()
         git(self.other, "pull", "-q")
         mine = os.path.join(self.other, ".aict", "bus", f"{self.cfg()['machine']}.jsonl")
-        out = [json.loads(l) for l in open(mine)]
+        out = [json.loads(l) for l in open(mine, encoding="utf-8")]
         msgs = [d for d in out if d["type"] == "msg"]
         self.assertEqual(msgs[-1]["reply"], {"m": "carlos-mac", "id": 9})
         self.assertEqual(msgs[-1]["hops"], 1)
@@ -101,7 +101,7 @@ class GitHubTest(Harness):
                 import sys
                 a = sys.argv[1:]
                 if a[:1] == ["api"]:
-                    print(open({self.runs!r} if "actions/runs" in a[1] else {self.events!r}).read())
+                    print(open({self.runs!r} if "actions/runs" in a[1] else {self.events!r}, encoding="utf-8").read())
                 elif a[:2] == ["issue", "create"]:
                     open({self.issues!r}, "a").write(" ".join(a) + "\\n")
                     print("https://github.com/o/r/issues/7")
@@ -147,7 +147,7 @@ class GitHubTest(Harness):
     def test_issue_command(self):
         self.pump(msg("/issue Residue at x0 has the wrong sign"))
         self.assertIn("issues/7", self.to_group()[-1]["text"])
-        self.assertIn("Residue at x0 has the wrong sign", open(self.issues).read())
+        self.assertIn("Residue at x0 has the wrong sign", open(self.issues, encoding="utf-8").read())
 
 
 class InteractionTest(Harness):
@@ -304,7 +304,7 @@ class InitTest(Harness):
         self.assertEqual((cfg["chat_id"], cfg["owner_user_id"]), (-5005, OWNER))
         self.assertEqual(self.A.agents().get("Plemelj"), "confirm")
         root = cfg["project_root"]
-        self.assertIn("aict coord wait --me Plemelj", open(os.path.join(root, "CLAUDE.md")).read())
+        self.assertIn("aict coord wait --me Plemelj", open(os.path.join(root, "CLAUDE.md"), encoding="utf-8").read())
         self.assertTrue(guard.installed(root))
         self.assertIn("Read CLAUDE.md", text)
 
