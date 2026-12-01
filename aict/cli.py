@@ -9,6 +9,13 @@ from . import __version__, access as A, bridge, config as C
 from .telegram import Bot, TelegramError
 
 
+def clean_path(raw):
+    """A path as people paste it: surrounding quotes, a trailing slash, ~ and backslash-escaped spaces are fine."""
+    p = (raw or "").strip().strip("'\"").strip()
+    p = p.replace("\\ ", " ")
+    return os.path.abspath(os.path.expanduser(p)) if p else ""
+
+
 def _ask(prompt, choices, default):
     while True:
         a = input(f"{prompt} [{'/'.join(choices)}] (default {default}): ").strip().lower() or default
@@ -80,8 +87,15 @@ def cmd_setup(a):
         print(f"✓ bus channel: {chan.get('title')!r}")
 
     if a.project_root or not cfg.get("project_root"):
-        cfg["project_root"] = os.path.abspath(a.project_root or input(
-            f"\nFolder your agents work in (default: {os.getcwd()}): ").strip() or os.getcwd())
+        while True:
+            raw = a.project_root or input(f"\nFolder your agents work in (default: {os.getcwd()}): ")
+            folder = clean_path(raw) or os.getcwd()
+            if os.path.isdir(folder):
+                break
+            print(f"  no such folder: {folder}")
+            if a.project_root:
+                sys.exit(1)
+        cfg["project_root"] = folder
     if a.machine:
         cfg["machine"] = a.machine
     if a.coord_script:
@@ -147,6 +161,8 @@ Posting:
   aict coord post --me {a.me} --to all --subject "..." --summary "one or two plain sentences" --body "..."
   reply in a thread: add --reply-to ID     post into a Telegram topic: add --section S<id> (aict coord section list)
   send a picture or file (e.g. a plot): add --ref path/to/plot.png  (PNG/JPG appear as photos; others as files)
+  mathematics: write $...$ inline and $$...$$ for displays in the body: Telegram renders them as formulas
+  (the post is sent as Markdown, so **bold** and code fences work too; avoid stray $ signs)
   agents on other machines: --to Name@owner (they appear to you as Name@owner)
 
 Messages from people arrive from the sender `telegram`, subject `[Name] ...`; files they post are saved
@@ -308,6 +324,10 @@ def cmd_config(a):
         val = json.loads(a.value)
     except ValueError:
         val = a.value
+    if a.key in ("project_root", "repo_path", "files_dir", "coord_script") and isinstance(val, str):
+        val = clean_path(val)
+        if not os.path.exists(val):
+            sys.exit(f"aict: no such path: {val}")
     cfg[a.key] = val
     C.save(cfg)
     print(f"{a.key} = {json.dumps(val)}  (restart `aict bridge`)")
