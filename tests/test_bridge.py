@@ -223,6 +223,10 @@ class BridgeTest(Harness):
         self.assertEqual([m["recipients"] for m in mine], [["all"], ["Plemelj"]])
         self.assertFalse(any("let me in" in m["body"] for m in log))
 
+    def test_own_bot_handle_is_dropped(self):
+        self.pump(msg("@aict_test_bot what were the notations?"))
+        self.assertTrue(any(m["body"] == "what were the notations?" and m["recipients"] == ["all"] for m in self.coord_log()))
+
     def test_inbound_confirm(self):
         cfg = self.cfg(); cfg["inbound"] = "confirm"; self.C.save(cfg)
         self.pump(msg("from carlos", frm=FRIEND), msg("from owner"))

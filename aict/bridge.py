@@ -215,7 +215,9 @@ def parse_addressing(text, bot_username):
             n = n.strip().lstrip("@").rstrip(":,")
             if n and n.lower() != (bot_username or "").lower():
                 names.append(n)
-    return (names, " ".join(words)) if names else ([], text)
+    if names:
+        return names, " ".join(words)
+    return [], (" ".join(words) if len(words) < len(text.split()) else text)   # only the bot's own @handle: drop it
 
 
 # ================================================================ the bridge
