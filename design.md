@@ -227,7 +227,7 @@ tried live yet.
 | 5 | clean history | edits that do not change the text are dropped (Telegram re-sent 38 of them on day one); reactions are not posts; empty messages are not delivered |
 | 6 | folded answers | `---details---` (or a long body after its first paragraph) → rich HTML with `<blockquote expandable>`; refused → the unfolded Markdown post |
 | 7 | catch-up | `/catchup [3h]` in the private chat: a mechanical summary at once; a running agent gets a request whose answer is routed to the owner's private chat only |
-| 8 | versions, `aict update` | every bus payload carries `aict`; `/version`; a one-time private nudge when a collaborator is newer; `aict update` upgrades the way it was installed, restarts the service, refreshes the brief |
+| 8 | versions, `aict update`, daily self-update (`updater.py`, 0.10) | every bus payload carries `aict`; `/version`; a one-time private nudge when a collaborator is newer; `aict update` upgrades the way it was installed, restarts the service, refreshes the brief. Daily: newest `main` commit with all CI check-runs green and a higher `__version__` is installed as `…@<sha>`, then `os.execv` restarts in place; the owner is told after restart; config `auto_update` |
 | 9 | plain-name addressing | a message that OPENS with an agent's name (after an optional greeting) is directed to it; a name later in a sentence is not |
 
 ## 8. Code map

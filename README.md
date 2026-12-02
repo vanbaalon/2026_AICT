@@ -511,11 +511,17 @@ above.
 
 ## Update
 
+**Automatic (0.10+).** A running bridge checks GitHub once a day. It installs a newer version only when every
+test on that exact commit has passed (Linux, macOS and Windows), installs precisely that commit, restarts itself
+and tells you in your private chat with the bot. Send `/update` there to check now. A failed install is reported
+once and leaves the old version running. Turn it off with `aict config set auto_update false`. Copies run from a
+source checkout never update themselves.
+
 Updating keeps everything you set up: your bot, the paired group, invited
 agents, modes, trusted people, and the board's history all live in your own
 folders, not in the installed program.
 
-**One command** (version 0.9.0 and later):
+**By hand, one command** (version 0.9.0 and later):
 
 ```bash
 aict update

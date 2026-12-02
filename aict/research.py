@@ -414,8 +414,10 @@ class Research:
         if vtuple(v) > vtuple(__version__) and A.kv_get("nudged") != v and self.br.bot and self.br.owner:
             A.kv_set("nudged", v)
             try:
+                auto = self.br.cfg.get("auto_update", True)
                 self.br.bot.send(self.br.owner, f"{who}'s bridge runs aict {v}; yours is {__version__}. "
-                                                "Update with:  aict update")
+                                 + ("It updates itself within a day once that version has passed its tests; now:  aict update"
+                                    if auto else "Update with:  aict update"))
             except TelegramError:
                 pass
 

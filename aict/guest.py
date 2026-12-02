@@ -60,6 +60,8 @@ class GuestBridge:
         self.repo = Repo(self)
         self.bus = Bus(self, "git")
         self.bus.next_git = 0
+        from .updater import Updater
+        self.updater = Updater(self)
 
     def ask_owner(self, pid, preview, **kw):
         self.log(f"waiting for your approval (#{pid}): `aict pending`, then `aict approve {pid}` or `aict reject {pid}`\n"
@@ -74,6 +76,7 @@ class GuestBridge:
             from . import brief
             brief.write(folder, sorted(A.agents()), self.cfg.get("owner_name") or self.cfg["machine"], self.cfg.get("repo_path"))
         self.bus.announce_roster(force=True)
+        self.updater.announce()
         while True:
             try:
                 self.outbound()
@@ -82,6 +85,8 @@ class GuestBridge:
                 self.bus.poll()
                 self.bus.announce_roster()
                 C.save_state(self.st)
+                if not once:
+                    self.updater.check()
             except (OSError, RuntimeError) as e:
                 self.log("error:", e)
             except KeyboardInterrupt:

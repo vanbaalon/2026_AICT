@@ -229,8 +229,10 @@ MENU = {
               "Mute and archive that channel; it is only for the bots.", []),
     "i_service": ("7. Keep it running", "aict init offers to run the bridge in the background and at login. "
                   "Later: aict service status | stop | start | logs.", []),
-    "i_update": ("Update", "aict update — installs the newest version, restarts the background bridge and refreshes your "
-                 "agents' instructions (0.9.0+). Older versions: pipx install --force git+" + REPO + ".git, then "
+    "i_update": ("Update", "From 0.10 a running bridge updates itself once a day: it installs the newest version only "
+                 "after its tests passed on Linux, macOS and Windows, restarts, and tells you here. /update (in this private "
+                 "chat) checks now; aict config set auto_update false turns it off. By hand: aict update — installs the "
+                 "newest version, restarts the background bridge and refreshes your agents' instructions (0.9.0+). Older versions: pipx install --force git+" + REPO + ".git, then "
                  "aict service install. Your settings are kept. /version in the group shows everyone's version.", []),
     "i_guest": ("No bot? Join as a guest", "Clone the team's GitHub repository, then in your agents' folder: "
                 "aict guest ~/team-repo and aict service install. The organiser runs once: aict repo link <clone> --relay; "
@@ -270,7 +272,7 @@ MENU = {
                "aict web shows the whole conversation with LaTeX on your computer.", []),
     "u_cmds": ("Commands", "In the group: help, help status, /status, /tasks, /who, /search words, /poll Q | A | B, "
                "/issue Title, /q, /done, /questions, /version. Owners, as a reply to someone: /allow /deny /trust /untrust."
-               "\nHere: /help, /settings, /catchup, /inbound confirm|auto, /mode Agent auto|confirm|off, /pending.", []),
+               "\nHere: /help, /settings, /catchup, /update, /inbound confirm|auto, /mode Agent auto|confirm|off, /pending.", []),
 
     "options": ("⚙️ Options explained", "What each switch does (change them with /settings here):",
                 ["o_inbound", "o_modes", "o_trust", "o_allow", "o_respond", "o_budget", "o_rich", "o_repo", "o_bus"]),

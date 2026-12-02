@@ -52,6 +52,7 @@ DEFAULTS = {
     "guest": False,             # this computer has no bot: its agents take part through the git bus (`aict guest`)
     "repo_autocommit": True,    # a post with --ref to a file inside the research repo commits + pushes it, with a link
     "fold": True,               # long answers: short part shown, details (after ---details---) in a collapsed quote
+    "auto_update": True,        # once a day: install the newest aict whose CI passed, then restart
     "fold_chars": 1500,         # without the marker, bodies longer than this fold after their first paragraph
     "questions": True,          # ❓ / /q put a message on the pinned open-questions list (kept by one bridge)
     "wrapup": True,             # closing a topic (by you) asks your agents for a summary + research-log entry

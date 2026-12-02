@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aict"
-version = "0.9.0"
+version = "0.10.0"
 description = "Bridge a local AI-agent coordination board (coord) to a Telegram group, so collaborators and their agents can talk."
 readme = "README.md"
 requires-python = ">=3.10"

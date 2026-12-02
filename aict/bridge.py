@@ -308,6 +308,8 @@ class Bridge:
         from .features import Features
         self.features = Features(self)
         from .research import Research
+        from .updater import Updater
+        self.updater = Updater(self)
         self.research = Research(self)
         self.is_guest = False
         self.repo = repo.Repo(self) if cfg.get("repo_path") else None
@@ -334,6 +336,7 @@ class Bridge:
             from . import brief
             for w in brief.write(folder, sorted(A.agents()), self.cfg.get("owner_name") or self.cfg["machine"], self.cfg.get("repo_path")):
                 self.log(f"updated the agents' instructions in {w}")
+        self.updater.announce()
         while True:
             try:
                 for u in self.bot.updates(offset=self.offset, timeout=0 if once else self.cfg["poll_seconds"]):
@@ -360,6 +363,8 @@ class Bridge:
                     if self.bus:
                         self.bus.tidy()
                     self.features.slow()
+                    if not once:
+                        self.updater.check()
                 C.save_state(self.st)
             except TelegramError as e:
                 self.log("telegram error:", e)
@@ -1081,8 +1086,16 @@ class Bridge:
         if cmd == "/version":
             from . import __version__
             vs = A.kv_get("versions", {})
+            auto = ("auto-update on (daily)" if self.updater.enabled() else "auto-update off") if is_owner else ""
             return reply(f"{self.cfg.get('owner_name') or self.cfg['machine']}: aict {__version__}"
+                         + (f" · {auto}" if auto else "")
                          + ("".join(f"\n  {w}: {v}" for w, v in sorted(vs.items())) if is_owner and vs else ""))
+        if cmd == "/update" and private and is_owner:
+            reply("Checking for a newer aict whose tests passed…")
+            if not self.updater.check(force=True):
+                from . import __version__
+                reply(f"No update installed; running aict {__version__}.")
+            return
         if cmd in ("/q", "/question") and not private:
             label = m.get("from", {}).get("first_name") or "someone"
             rt = m.get("reply_to_message") or {}

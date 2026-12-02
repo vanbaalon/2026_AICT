@@ -536,14 +536,7 @@ def cmd_bridge(a):
     bridge.run(cfg, once=a.once)
 
 
-REPO_URL = "git+https://github.com/vanbaalon/2026_AICT.git"
-
-
-def update_command():
-    """How this copy of aict was installed decides how to upgrade it."""
-    if "pipx" in sys.prefix.replace("\\", "/").split("/") and shutil.which("pipx"):
-        return ["pipx", "install", "--force", REPO_URL]
-    return [sys.executable, "-m", "pip", "install", "--upgrade", REPO_URL]
+from .updater import REPO_URL, update_command   # noqa: E402  (kept here for `aict update` and the tests)
 
 
 def cmd_update(a):
