@@ -9,13 +9,7 @@ from . import __version__, access as A, bridge, config as C
 from .telegram import Bot, TelegramError
 
 
-def can_dm(bot, user_id):
-    """Can the bot write to this person (have they pressed Start)? A typing indicator is the quietest probe."""
-    try:
-        bot.call("sendChatAction", chat_id=user_id, action="typing")
-        return True
-    except TelegramError:
-        return False
+from .diagnose import can_dm  # noqa: E402
 
 
 def clean_path(raw):
@@ -192,7 +186,7 @@ def _yes(prompt, default=True):
 
 def cmd_init(a):
     A.require_human("init")
-    from . import brief, guard, service
+    from . import brief, guard, service, diagnose as D
     cfg = C.load()
     print("aict init: connect this computer's AI agents to your team's Telegram group.\n"
           f"Settings stay private, in {os.path.dirname(C.config_path())}.\n")
@@ -203,16 +197,25 @@ def cmd_init(a):
     try:
         # 1. the bot
         token = os.environ.get("AICT_BOT_TOKEN") or (None if a.new_token else cfg.get("bot_token"))
-        if not token:
-            print("1. YOUR BOT. In Telegram, open @BotFather, send /newbot, pick a name and a username ending in 'bot'.\n"
-                  "   BotFather replies with a token; paste it here (hidden; never paste it anywhere else).")
-            token = getpass.getpass("   token: ").strip()
-        bot = Bot(token)
-        try:
-            me = bot.me()
-        except TelegramError as e:
-            sys.exit(f"aict: that token does not work ({e}).")
+        while True:
+            if not token:
+                print("1. YOUR BOT. In Telegram, open @BotFather, send /newbot, pick a name and a username ending in 'bot'.\n"
+                      "   BotFather replies with a token; paste it here (hidden; never paste it anywhere else).")
+                token = getpass.getpass("   token (q to stop): ").strip()
+                if token.lower() == "q":
+                    raise D.Stop("Stopped; nothing was changed. Run `aict init` again when you have the token.")
+            bot = Bot(token)
+            try:
+                me = bot.me()
+                break
+            except TelegramError as e:
+                if os.environ.get("AICT_BOT_TOKEN"):
+                    sys.exit(f"aict: the token in AICT_BOT_TOKEN does not work ({e}).")
+                print(f"   ✗ that token does not work ({e}).\n"
+                      "     → copy it again: @BotFather → /mybots → your bot → API Token (the whole line, digits:letters)")
+                token = None
         cfg["bot_token"] = token
+        C.save(cfg)
         try:
             bot.call("deleteWebhook")
         except TelegramError:
@@ -234,9 +237,13 @@ def cmd_init(a):
                 if (m.get("chat", {}).get("type") in ("group", "supergroup") and len(w) == 2
                         and w[0].split("@")[0] in ("/start", "/pair") and w[1] == code):
                     return m
-            m = _wait(bot, a.wait, paired)
-            if not m:
-                sys.exit("aict: the bot was not added with the link in time. Run `aict init` again.")
+            while True:
+                m = _wait(bot, a.wait, paired)
+                if m:
+                    break
+                print("   Not seen yet. Did you pick the group and confirm? If the link does nothing, use the /pair line above.")
+                if input("   Press Enter to wait again, q to stop: ").strip().lower() == "q":
+                    raise D.Stop("Stopped. Your bot is saved: run `aict init` again to continue from this step.")
             cfg.update(chat_id=m["chat"]["id"], owner_user_id=m["from"]["id"])
             cfg["owner_name"] = cfg.get("owner_name") or m["from"].get("first_name") or "owner"
             cfg["allowed_user_ids"] = sorted(set(cfg.get("allowed_user_ids", [])) | {m["from"]["id"]})
@@ -244,9 +251,14 @@ def cmd_init(a):
                 bot.send(cfg["chat_id"], f"✅ {cfg['owner_name']}'s agents are connected. Write `help` for how this works.")
             except TelegramError:
                 pass
-            print(f"✓ paired with {m['chat'].get('title')!r}; you are the owner\n")
+            print(f"✓ paired with {m['chat'].get('title')!r}; you are the owner")
+            C.save(cfg)
         else:
-            print(f"2. ✓ already paired with the group (aict init --repair to change)\n")
+            print(f"2. ✓ already paired with the group (aict init --repair to change)")
+        print("   Checking the bot's rights in the group:")
+        D.gate("admin", lambda: D.admin(cfg, bot, me))
+        D.gate("topics", lambda: D.topics(cfg, bot), optional=True)
+        print()
 
         # 3. the one-to-one chat (approvals)
         if not can_dm(bot, cfg["owner_user_id"]):
@@ -254,14 +266,19 @@ def cmd_init(a):
                   f"   https://t.me/{u}?start=approvals\n\n   Waiting ...")
             ok = _wait(bot, a.wait, lambda up: (up.get("message") or {}).get("chat", {}).get("type") == "private"
                        and (up.get("message") or {}).get("from", {}).get("id") == cfg["owner_user_id"]) or can_dm(bot, cfg["owner_user_id"])
-            print("✓ the bot can message you\n" if ok else "⚠ not yet; press START later in that chat (approvals wait until then)\n")
+            if not ok:
+                D.gate("dm", lambda: D.dm(cfg, bot, me), optional=True)
+                ok = can_dm(bot, cfg["owner_user_id"])
+            print("✓ the bot can message you\n" if ok else "")
             if ok:
                 try:
                     bot.send(cfg["owner_user_id"], "✅ Approval requests will arrive here. /settings shows your switches.")
                 except TelegramError:
                     pass
         else:
-            print("3. ✓ the bot can message you\n")
+            print("3. ✓ the bot can message you")
+        D.gate("joingroups", lambda: D.join_groups(Bot(token).me()), optional=True)
+        print()
 
         # 4. the agents' folder
         default = cfg.get("project_root") if cfg.get("project_root") and os.path.isdir(cfg["project_root"]) else os.getcwd()
@@ -337,15 +354,20 @@ def cmd_init(a):
         print()
         if _yes("8. Run the bridge in the background, and start it automatically when you log in?"):
             ok, err = service.install()
-            print("✓ the bridge is running in the background" if ok else f"⚠ could not install the service ({err}); run `aict bridge`")
+            if not ok:
+                print(f"⚠ could not install the service ({err}); run `aict bridge` instead")
+            else:
+                D.gate("service", lambda: D.service(cfg), optional=True, settle=3)
             was_running = False
         else:
             print("   Start it yourself with `aict bridge` (keep that window open).")
     finally:
         if was_running:
             service.start()
+    print("\nSetup check:")
+    D.report(D.all_checks(C.load(), Bot))
     print(f"""
-Done. Last step: tell your agent, in its own chat:
+Last step: tell your agent, in its own chat:
     "Read CLAUDE.md, section Team chat (AICT), and follow it."
 Then write in the group: help status    (every bridge reports its setup)
 Recommended: BotFather → your bot → Bot Settings → Allow Groups → off.""")
@@ -479,53 +501,11 @@ def _decide(a, status):
 
 
 def cmd_check(a):
+    """Every diagnostic, then a numbered list of what to do next."""
+    from . import diagnose as D
     cfg = C.load()
-    ok = True
-    print("config:", C.config_path())
-    print(json.dumps(C.redacted(cfg), indent=2))
-    try:
-        bot = Bot(cfg["bot_token"])
-        me = bot.me()
-        priv = me.get("can_read_all_group_messages")
-        if not priv and cfg.get("chat_id"):        # an admin bot sees every message even with privacy mode on
-            try:
-                priv = bot.call("getChatMember", chat_id=cfg["chat_id"], user_id=me["id"]).get("status") in ("administrator", "creator")
-                if priv:
-                    print("  (privacy mode is on, but the bot is a group admin, so it sees every message: fine)")
-            except TelegramError:
-                pass
-        print(f"✓ telegram: @{me['username']}; privacy mode {'OFF ✓' if priv else 'ON ✗ (disable in @BotFather, or make the bot a group admin)'}; "
-              f"joining other groups {'ALLOWED ⚠ (BotFather /setjoingroups → Disable)' if me.get('can_join_groups') else 'disabled ✓'}")
-        ok &= bool(priv)
-        if cfg.get("owner_user_id"):
-            if can_dm(bot, cfg["owner_user_id"]):
-                print("✓ the bot can message you (approval cards arrive in your one-to-one chat)")
-            else:
-                ok = False
-                print(f"✗ the bot cannot message you yet: open https://t.me/{me['username']} and press START "
-                      "(not the group); approvals wait until then")
-        if cfg.get("chat_id"):
-            ch = bot.call("getChat", chat_id=cfg["chat_id"])
-            print(f"✓ paired group: {ch.get('title')} ({ch['type']})")
-        else:
-            print("✗ no paired group: run `aict setup`"); ok = False
-    except TelegramError as e:
-        print("✗ telegram:", e); ok = False
-    try:
-        print("✓ coord board:", bridge.coord_db_path(cfg))
-        args = ["post", "--dry-run", "--subject", "aict check", "--summary", "Bridge permission test.", "--body", "x"]
-        p = bridge.run_coord(cfg, args + (["--room", cfg["coord_room"]] if cfg.get("coord_room") else []), check=False)
-        print(f"✓ coord: '{cfg['bridge_agent']}' may post in room '{cfg.get('coord_room')}'" if p.returncode == 0 else
-              f"✗ coord refuses '{cfg['bridge_agent']}': {(p.stderr or p.stdout).strip()}\n   Fix: run `aict setup` again.")
-        ok &= p.returncode == 0
-    except RuntimeError as e:
-        print("✗ coord:", e); ok = False
-    print("agents:", A.agents() or "none invited")
-    from . import guard
-    folder = cfg.get("project_root") or os.getcwd()
-    print(f"✓ guard: {folder} is sandboxed for Claude Code agents" if guard.installed(folder) else
-          f"⚠ guard: agents in {folder} are not sandboxed; run `aict guard` (recommended before collaborators can reach them)")
-    sys.exit(0 if ok else 1)
+    print("settings:", C.config_path(), "(aict config shows them)\n")
+    sys.exit(0 if D.report(D.all_checks(cfg, Bot)) else 1)
 
 
 def cmd_bridge(a):
@@ -779,7 +759,7 @@ def main(argv=None):
     s.set_defaults(fn=lambda a: _decide(a, "approved"))
     s = sub.add_parser("reject", help="HUMAN: drop IDs (or all)"); s.add_argument("ids", nargs="+")
     s.set_defaults(fn=lambda a: _decide(a, "rejected"))
-    sub.add_parser("check", help="verify token, pairing, privacy mode and coord permissions").set_defaults(fn=cmd_check)
+    sub.add_parser("check", help="diagnose the whole setup and list what to do next").set_defaults(fn=cmd_check)
     s = sub.add_parser("bridge", help="run the relay (keep it running)")
     s.add_argument("--once", action="store_true", help="one pass, then exit (for tests)")
     s.set_defaults(fn=cmd_bridge)

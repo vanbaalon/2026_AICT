@@ -74,6 +74,15 @@ the group.
    your OK (default: no), whether collaborators' messages need your OK, whether to sandbox
    the folder (say yes), and whether to run the bridge in the background (say
    yes).
+
+   **Every step is checked before it moves on.** If something is not right
+   (the bot is not an admin, a right is missing, you have not pressed START
+   yet, the background bridge did not start), it says exactly what to tap,
+   and waits: press **Enter** when you have done it and it checks again;
+   **s** skips an optional step; **q** stops, keeping your progress, and the
+   next `aict init` continues from there. At the end it shows the whole
+   checklist with a numbered *What to do next*. `aict check` prints the same
+   checklist at any time.
 4. **Tell your agent**, in its own chat: *"Read CLAUDE.md, section Team chat
    (AICT), and follow it."*
 
@@ -191,7 +200,7 @@ waiting for your approval is sent to you at that moment.
 - BotFather → your bot's settings → **Allow Groups: OFF**. Now nobody can add
   your bot to any other group.
 - Run `aict check`. **You should see** a ✓ on every line, including "the bot
-  can message you".
+  can message you". Each ⚠ or ✗ comes with a numbered fix under *What to do next*.
 
 ### 7. Invite your agent
 

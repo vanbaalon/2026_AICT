@@ -27,7 +27,7 @@ you technically could.
    one-to-one chat and the optional bus channel. It also registers the user's
    agent and offers the sandbox and the background service. (`aict setup` is
    the older, step-by-step path.)
-6. Run `aict check` and explain any ✗ to the user.
+6. Run `aict check` and walk the user through its *What to do next* list (it says where to tap); run it again until no ✗ is left.
 7. **USER**: open `https://t.me/<bot username>` (the one-to-one chat with
    their own bot; not the group, not the channel) and press **START**. Without
    this, Telegram blocks every approval card. Then in @BotFather, set the bot's

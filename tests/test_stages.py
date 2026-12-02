@@ -288,7 +288,14 @@ class InitTest(Harness):
         import builtins, io, secrets
         from contextlib import redirect_stdout
         from aict import cli, guard
-        answers = iter(["", "Plemelj", "confirm", "auto", "y", "n", "n"])   # folder, agent, mode, inbound, guard, bus, service
+        from unittest import mock
+        # topics gate (skip), folder, agent, mode, inbound, guard, bus, service
+        answers = iter(["s", "", "Plemelj", "confirm", "auto", "y", "n", "n"])
+        FakeBot.admins = [1]
+        for f, v in (("installed", False), ("running", False)):     # never touch the real background bridge
+            p = mock.patch(f"aict.service.{f}", return_value=v)
+            p.start()
+            self.addCleanup(p.stop)
         group_msg = {"update_id": 9800, "message": {"message_id": 1, "chat": {"id": -5005, "type": "supergroup", "title": "Team"},
                                                     "from": {"id": OWNER, "first_name": "Nik", "is_bot": False},
                                                     "text": "/start@aict_test_bot deadbeef"}}
@@ -311,6 +318,8 @@ class InitTest(Harness):
         self.assertIn("aict coord wait --me Plemelj", open(os.path.join(root, "CLAUDE.md"), encoding="utf-8").read())
         self.assertTrue(guard.installed(root))
         self.assertIn("Read CLAUDE.md", text)
+        self.assertIn("Topics → on", text)                     # the optional step said exactly what to do
+        self.assertIn("What to do next:", text)                 # and the closing check lists what is left
 
 
 class ProgressReactionTest(Harness):
