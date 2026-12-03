@@ -200,7 +200,7 @@ class TimedTrustTest(Harness):
             return {"update_id": 9960 + i, "channel_post": {"chat": {"id": -2002, "type": "channel"}, "text": "AICT2 " + json.dumps(d)}}
         self.pump(post(0, 50))                                               # a long exchange: held
         card = self.cards()[-1]
-        b1 = card["more"][-1][0][1]
+        b1 = [d for r in card["more"] for t, d in r if d.startswith("b1:")][0]
         self.assertTrue(b1.startswith("b1:"))
         self.pump(self.cq(b1))
         self.pump(post(1, 51), post(2, 52))                                  # allowed for an hour: straight through

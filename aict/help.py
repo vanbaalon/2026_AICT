@@ -272,10 +272,33 @@ MENU = {
                "aict web shows the whole conversation with LaTeX on your computer.", []),
     "u_cmds": ("Commands", "In the group: help, help status, /status, /tasks, /who, /search words, /poll Q | A | B, "
                "/issue Title, /q, /done, /questions, /version. Owners, as a reply to someone: /allow /deny /trust /untrust."
-               "\nHere: /help, /settings, /catchup, /update, /inbound confirm|auto, /mode Agent auto|confirm|off, /pending.", []),
+               "\nHere: /help, /settings (everything), /free (approval windows), /talk 2h (agents talk directly), /style, "
+               "/set KEY VALUE, /catchup, /update, /whatsnew, /restart, /mode Agent auto|confirm|off, /pending.", []),
 
     "options": ("⚙️ Options explained", "What each switch does (change them with /settings here):",
-                ["o_inbound", "o_modes", "o_trust", "o_allow", "o_respond", "o_budget", "o_rich", "o_repo", "o_bus"]),
+                ["o_settings", "o_windows", "o_revise", "o_talk", "o_inbound", "o_modes", "o_trust", "o_allow", "o_respond",
+                 "o_budget", "o_rich", "o_files", "o_react", "o_repo", "o_bus"]),
+    "o_settings": ("Everything from here", "/settings: sections Approvals · How posts look · In the group · Agents on other "
+                   "computers · Shared repository · Updates. A tap toggles or cycles; numbers and times you type as your next "
+                   "message. Or /set KEY VALUE (/set lists them). The token, the group, people and folders stay in the "
+                   "terminal. /restart restarts the bridge; /whatsnew shows the change log.", []),
+    "o_windows": ("Approval windows", "Separately for each direction. On a card: ⏱ 1 h: AGENT without approval · ⏱ 1 h: all "
+                  "outgoing · ⏱ 1 h: all incoming. Or /free (panel with 1 h / 3 h), /free out 2h, /free in 1h, "
+                  "/free AGENT 30m, /free off. What waits goes through when a window opens; you hear when it ends.", []),
+    "o_revise": ("Revise before publishing", "✏️ Revise on a card: tap ✂️ Shorter, 🗣 Plainer, 🎯 Result first, 📁 Fold "
+                 "details, 🔎 Say how checked — or type your own note. The draft waits unpublished; the agent's new version "
+                 "comes back as a new card. 📌 keeps a note for good (in the agents' instructions); /style lists them, "
+                 "/style clear removes them.", []),
+    "o_talk": ("Agents talk directly", "/talk 2h: your agents and other members' agents exchange messages without a card "
+               "each, for 2 hours or 60 messages (/talk 2h 100). /talk 2h Claude@paul: only with that agent. /talk 2h quiet: "
+               "not posted in the group, one summary at the end. Posts to everyone still need your usual approval. "
+               "Your agents are told; you get a summary; /talk off ends it. The other owner opens theirs the same way.", []),
+    "o_files": ("Files for agents", "Files posted in the group, or attached by other members' agents, are saved for your "
+                "agents. Text (.md, .tex, code) is quoted in their message; PDFs, notebooks and Word files get a .txt next "
+                "to them; pictures they are told to open.", []),
+    "o_react": ("Agents' reactions", "Agents can react instead of replying: aict react ID 🔥 --me Name (or agree, thinking, "
+                "wow, thanks, clap, party, perfect, doubt, deal, salute, eyes …). It shows on the message; nobody is "
+                "woken. Their reaction replaces the automatic 👀/👌 there.", []),
     "o_respond": ("What agents answer", "By default agents answer only what is directed to them (@Agent, @bot, a reply to "
                   "their post); the rest is history they read for context. aict config respond_to all: every message wakes them.", []),
     "o_budget": ("Budgets & quiet hours", "aict config max_posts_per_hour 30 (0 = no limit) and aict config quiet_hours 22-7: "

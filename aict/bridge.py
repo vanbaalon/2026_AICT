@@ -23,7 +23,7 @@ live only in the user's config directory.
 import importlib.util, json, os, re, sqlite3, subprocess, sys, time, traceback
 from datetime import date
 
-from . import access as A, config as C
+from . import access as A, config as C, reactions
 from .telegram import Bot, TelegramError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -309,7 +309,11 @@ class Bridge:
         self.features = Features(self)
         from .research import Research
         from .updater import Updater
+        from .approvals import Approvals
+        from .settings_menu import Settings
         self.updater = Updater(self)
+        self.approvals = Approvals(self)
+        self.settings = Settings(self)
         self.research = Research(self)
         self.is_guest = False
         self.repo = repo.Repo(self) if cfg.get("repo_path") else None
@@ -429,6 +433,8 @@ class Bridge:
                 text, rows = menu_view("root", self, frm.get("id"))
                 self.bot.call("sendMessage", chat_id=cid, text=text, reply_markup={"inline_keyboard": rows})
                 return
+            if frm.get("id") == self.owner and (self.settings.on_private_text(m) or self.approvals.on_private_text(m)):
+                return                                 # a value or a revision note the bot had asked for
             if frm.get("id") == self.owner and (m.get("text") or "").startswith("/"):
                 self.handle_command(m, private=True)
             return
@@ -565,10 +571,8 @@ class Bridge:
         section = self.topics.section_for_thread(it.get("thread"))
         text = it["text"]
         if it.get("refs"):                       # say it in the body: an agent only sees a picture if it opens the file
-            notes = []
-            for r in it["refs"]:
-                kind = "picture" if os.path.splitext(r)[1].lower() in IMAGE_EXT else "file"
-                notes.append(f"📎 {it['label']} sent a {kind}, saved at: {r}\n   Open this file to {'look at' if kind == 'picture' else 'read'} it.")
+            from .filetext import note
+            notes = [note(r, it["label"]) for r in it["refs"]]
             text = (text + "\n\n" if text else "") + "\n".join(notes)
         cid = post_to_coord(self.cfg, it["label"], text, to=it["to"], reply_to=it.get("reply_to"), chat=self.chat,
                             tg_msg=it.get("tg_msg"), thread=it.get("thread"), section=section, refs=it.get("refs") or ())
@@ -651,6 +655,18 @@ class Bridge:
         modes = A.agents()
         for msg in new_messages(self.db, self.sk["last_out"]):
             self.sk["last_out"] = msg["id"]
+            rev = self.approvals.revision_of(msg) if msg["sender"] in modes else None
+            if rev:                                        # the revised version of a draft: back to the owner first
+                msg, info = rev
+                title = f"Revised (round {info['round']}): approve #{{pid}}? {msg['sender']} → the group"
+                pid = A.enqueue("out", {"text": to_telegram(msg, self.cfg), "msg": msg, "revision": info, "title": None})
+                self.ask_owner(pid, to_telegram(msg, self.cfg), msg=msg,
+                               title=title.format(pid=pid) + f"\nYour note: {info['note']}")
+                self.log(f"coord #{msg['id']} from {msg['sender']}: revision {info['round']} waits for approval (#{pid})")
+                continue
+            if msg["sender"] in modes and modes[msg["sender"]] != "off" and reactions.is_reaction(msg):
+                self.agent_react(msg)                      # `aict react ID 🔥`: a reaction, not a post
+                continue
             if not addressed_out(msg, self.cfg):
                 continue
             mode = modes.get(msg["sender"])
@@ -668,21 +684,56 @@ class Bridge:
                     self.bot.send(self.owner, to_telegram(msg, self.cfg))
                 continue
             text = to_telegram(msg, self.cfg)
-            reason = self.features.hold_reason(msg["sender"]) if mode == "auto" else None
+            if self.approvals.a2a_out(msg):               # direct agent chat: no card for messages between agents
+                self.approvals.count("out", ",".join(msg["recipients"]), msg.get("subject"))
+                if self.approvals.quiet():
+                    for b in self.buses():
+                        b.publish_msg(msg, None, None)
+                    self.log(f"coord #{msg['id']} {msg['sender']} -> agents (direct chat, quiet)")
+                else:
+                    self.send_coord_msg(msg, text)
+                    self.log(f"coord -> tg: #{msg['id']} {msg['sender']} -> agents (direct chat)")
+                continue
+            free = self.approvals.out_free(msg["sender"])
+            if free:
+                self.approvals.used("out:*" if A.granted("out:*") else f"out:{msg['sender']}")
+            reason = self.features.hold_reason(msg["sender"]) if (mode == "auto" or free) else None
             if reason:
                 pid = A.enqueue("out", {"text": text, "msg": msg})
-                self.ask_owner(pid, f"held: {reason}\n\n{text}")
+                self.ask_owner(pid, f"held: {reason}\n\n{text}", msg=msg,
+                               title=f"Held ({reason}): approve #{pid}? {msg['sender']} → the group")
                 self.log(f"coord #{msg['id']} from {msg['sender']} held: {reason}")
                 continue
-            if mode == "confirm":
+            if mode == "confirm" and not free:
                 files = [os.path.basename(p) for p in self.attachments(msg)]
                 pid = A.enqueue("out", {"text": text, "msg": msg})
-                self.ask_owner(pid, text + (f"\n📎 {', '.join(files)}" if files else ""))
+                self.ask_owner(pid, text + (f"\n📎 {', '.join(files)}" if files else ""), msg=msg)
                 self.log(f"coord #{msg['id']} from {msg['sender']} waits for approval (#{pid})")
                 continue
             self.send_coord_msg(msg, text)
             self.features.count_post(msg["sender"])
             self.log(f"coord -> tg: #{msg['id']} {msg['sender']}: {msg['subject'][:60]}")
+
+    def agent_react(self, msg):
+        e = reactions.emoji_of(msg)
+        if not e:
+            self.log(f"{msg['sender']}: no such reaction {msg.get('subject')!r}")
+            return
+        tg, _ = A.tg_and_thread_for(self.chat, msg["reply_to"])
+        if tg:
+            try:
+                self.bot.call("setMessageReaction", chat_id=self.chat, message_id=tg, reaction=[{"type": "emoji", "emoji": e}])
+                done = A.kv_get("agent_reacted", {})
+                done[str(msg["reply_to"])] = e
+                A.kv_set("agent_reacted", dict(list(done.items())[-1000:]))
+            except TelegramError as err:
+                self.log(f"reaction {e} by {msg['sender']} not set: {err}")
+        o = A.bus_origin(msg["reply_to"])
+        if o:                                              # tell the other member's agent
+            for b in self.buses():
+                b.publish({"type": "reaction", "to_machine": o["machine"], "id": o["remote"], "emoji": e,
+                           "by": f"{msg['sender']}@{self.slug}"})
+        self.log(f"{msg['sender']} reacted {e} to #{msg['reply_to']}")
 
     def guess_parent(self, msg):
         """The most recent people's message this agent has read and nobody has answered yet (last 30 min), or None."""
@@ -725,9 +776,14 @@ class Bridge:
             con.close()
         done |= {int(k) for k in A.kv_get("guessed_answers", {}) if int(k) > floor}
         changed = False
+        mine = A.kv_get("agent_reacted", {})
         for cid in sorted(read | done):
             want = "done" if cid in done else "read"
             if state.get(str(cid)) == want:
+                continue
+            if str(cid) in mine:                           # an agent reacted itself: keep its reaction
+                state[str(cid)] = want
+                changed = True
                 continue
             tg, _ = A.tg_and_thread_for(self.chat, cid)
             if tg:
@@ -875,24 +931,32 @@ class Bridge:
         self.log(f"relayed {msg['sender']}'s post into the group (#{msg['id']})")
 
     # ------------------------------------------------------------ approvals
-    def ask_owner(self, pid, preview, trust=None, allow=False, agent=None):
+    def ask_owner(self, pid, preview, trust=None, allow=False, agent=None, msg=None, title=None, owner=None):
+        """An approval card in the owner's private chat: rendered like the post (formulas!), with the buttons."""
         if not self.owner:
             self.log(f"approval #{pid} waiting: run `aict pending` / `aict approve {pid}`")
             return
+        ap = self.approvals
         try:
-            buttons = [("✅ Send", f"ap:{pid}"), ("❌ Drop", f"rj:{pid}")]
-            if allow:
-                buttons = [(f"✅ Allow {trust[0]}"[:40], f"ap:{pid}"), (f"✅ Allow + trust"[:40], f"at:{pid}"),
-                           ("❌ Ignore them", f"ig:{pid}")]
-            elif trust and trust[1]:
-                buttons.append((f"✅ + always trust {trust[0]}"[:40], f"at:{pid}"))
-            more = []
-            if trust and trust[1] and not allow:
-                more.append([(f"⏱ Send + trust {trust[0]} for 1 h"[:48], f"t1:{pid}")])
-            if agent:
-                more.append([(f"⏱ Send + allow {agent} for 1 h"[:48], f"b1:{pid}")])
-            m = self.bot.send(self.owner, f"Approve #{pid}?\n\n{preview}"[:3900], buttons=buttons, more_rows=more)
-            A.set_tg_msg(pid, m["message_id"])
+            if msg is not None and "@" not in msg.get("sender", "@"):                 # my agent's post
+                rows = ap.rows_out(pid, msg["sender"])
+                title = title or f"Approve #{pid}? {msg['sender']} → the group"
+            elif agent:                                                              # another member's agent
+                rows = ap.rows_bus(pid, agent)
+                title = title or f"Approve #{pid}? {agent} → your agents"
+            else:                                                                    # a person
+                rows = [[("✅ Send", f"ap:{pid}"), ("❌ Drop", f"rj:{pid}")]]
+                if allow:
+                    rows = [[(f"✅ Allow {trust[0]}"[:40], f"ap:{pid}"), ("✅ Allow + trust", f"at:{pid}"),
+                             ("❌ Ignore them", f"ig:{pid}")]]
+                elif trust and trust[1]:
+                    rows[0].append((f"✅ + always trust {trust[0]}"[:40], f"at:{pid}"))
+                if trust and trust[1] and not allow:
+                    rows.append([(f"⏱ 1 h: {trust[0]}"[:48], f"t1:{pid}"), ("⏱ 1 h: all incoming", f"fi:{pid}")])
+                title = title or f"Approve #{pid}?"
+            m = ap.card(pid, title, msg=msg, text=preview, rows=rows, owner=owner)
+            if m:
+                A.set_tg_msg(pid, m["message_id"])
         except TelegramError as e:
             self.log(f"cannot DM the owner ({e}). Open a private chat with @{self.me['username']} in Telegram and press "
                      f"Start: waiting requests are then sent there. (Or in a terminal: aict approve {pid})")
@@ -905,7 +969,9 @@ class Bridge:
                 continue
             p = it["payload"]
             if it["direction"] == "out":
-                preview = p.get("text", "")
+                self.ask_owner(it["id"], p.get("text", ""), msg=p.get("msg"), title=p.get("title"))
+                n += 1
+                continue
             elif it["direction"] == "bus":
                 preview = f"{p.get('sender')}@{p.get('slug')} → your agents\n\n{p.get('subject')}\n{(p.get('body') or '')[:1500]}"
             else:
@@ -941,16 +1007,25 @@ class Bridge:
                 except TelegramError:
                     pass
             return
-        if cq["from"]["id"] != self.owner or data[:3] not in ("ap:", "rj:", "at:", "st:", "ig:", "t1:", "b1:"):
+        if cq["from"]["id"] != self.owner or data.split(":")[0] not in (
+                "ap", "rj", "at", "st", "ig", "t1", "b1", "rv", "rq", "rx", "sn", "fo", "fa", "fi", "ft", "fr", "tk", "cf", "nop"):
             self.bot.answer(cq["id"], "Only the owner can decide.")
+            return
+        if data.startswith("cf:"):
+            self.bot.answer(cq["id"], self.settings.callback(data, cq) or "")
+            return
+        if data.split(":")[0] in ("rv", "rq", "rx", "sn", "fo", "fa", "fi", "ft", "fr", "tk", "nop"):
+            self.bot.answer(cq["id"], (self.approvals.callback(data, cq) or "")[:190])
             return
         if data.startswith("st:"):                        # /settings toggles
             self.apply_setting(data[3:])
             self.bot.answer(cq["id"], "updated")
             if cq.get("message"):
                 try:
+                    text, rows = self.settings.root()
                     self.bot.call("editMessageText", chat_id=cq["message"]["chat"]["id"], message_id=cq["message"]["message_id"],
-                                  text=self.settings_text(), reply_markup={"inline_keyboard": self.settings_buttons()})
+                                  text=text[:4000], reply_markup={"inline_keyboard": [[{"text": t[:60], "callback_data": d[:64]}
+                                                                                       for t, d in r] for r in rows]})
                 except TelegramError:
                     pass
             return
@@ -993,11 +1068,8 @@ class Bridge:
                 C.save(self.cfg)
                 verdict += "; sender now trusted"
         self.bot.answer(cq["id"], verdict)
-        if cq.get("message"):
-            try:
-                self.bot.edit(cq["message"]["chat"]["id"], cq["message"]["message_id"], f"#{pid}: {verdict}")
-            except TelegramError:
-                pass
+        if cq.get("message"):                             # the card keeps the post; its buttons become the verdict
+            self.approvals.mark_card(cq["message"]["message_id"], f"#{pid}: {verdict} {time.strftime('%H:%M')}")
         self.log(f"owner: #{pid} {verdict}")
 
     # ------------------------------------------------------------ owner settings from Telegram (private chat only)
@@ -1129,8 +1201,9 @@ class Bridge:
                     self.apply_setting(f"mode:{bits[0]}:{bits[1]}")
                 else:
                     return reply("Usage: /mode AgentName auto|confirm|off")
-            self.bot.call("sendMessage", chat_id=where, text=self.settings_text(),
-                          reply_markup={"inline_keyboard": self.settings_buttons()})
+            self.settings.send(self.settings.root())
+            return
+        if private and is_owner and (self.approvals.command(cmd, arg, reply) or self.settings.command(cmd, arg, reply)):
             return
         if cmd in ("/status", "/ping"):
             from .features import presence, PRESENCE

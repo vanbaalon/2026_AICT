@@ -67,7 +67,7 @@ class Features:
     def tick(self):
         r = self.br.research
         for f in (self.task_progress, self.ask_progress, self.bustest_report, self.typing, self.status_board,
-                  r.flush_feedback, r.board):
+                  r.flush_feedback, r.board, self.br.approvals.tick):
             try:
                 f()
             except (TelegramError, OSError, RuntimeError) as e:

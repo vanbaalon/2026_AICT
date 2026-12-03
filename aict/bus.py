@@ -24,12 +24,13 @@ Loop safety: a bridge never re-publishes what it imported; an exchange longer
 than `max_hops`, or more than `rate_per_min` messages a minute from one remote
 agent, waits for the owner's approval; inbound=confirm applies to agents too.
 """
-import glob, json, os, time
+import glob, json, os, re, shutil, time
 
 from . import access as A
 from .telegram import TelegramError
 
 PREFIX = "AICT2 "
+FILE_PREFIX = "AICTF "     # caption of a file on the bus channel: "AICTF machine coord-id name"
 KINDS = {"info", "request", "claim-note", "result", "review", "answer"}
 
 
@@ -91,18 +92,60 @@ class Bus:
                 hops, reply = o["hops"] + 1, {"m": o["machine"], "id": o["remote"]}
             else:
                 reply = {"m": self.br.cfg["machine"], "id": msg["reply_to"]}
-        refs = []
+        refs, files = [], []
         repo = self.br.cfg.get("repo_path")
         for p in self.br.attachments(msg):
             ap = os.path.abspath(p)
             inside = repo and ap.startswith(os.path.abspath(repo) + os.sep)
-            refs.append(os.path.relpath(ap, repo).replace(os.sep, "/") if inside else os.path.basename(p))
-            if inside and self.mode == "git":
-                self.extra.add(os.path.relpath(ap, repo))
+            if not inside and self.mode == "git" and repo and os.path.getsize(ap) <= 50 * 1024 * 1024:
+                # a file outside the shared repository travels with the bus line: copied into .aict/files
+                rel = os.path.join(".aict", "files", self.br.cfg["machine"], str(msg["id"]), os.path.basename(ap))
+                os.makedirs(os.path.dirname(os.path.join(repo, rel)), exist_ok=True)
+                shutil.copy2(ap, os.path.join(repo, rel))
+                ap, inside = os.path.join(repo, rel), True
+            if inside:
+                refs.append(os.path.relpath(ap, repo).replace(os.sep, "/"))
+                if self.mode == "git":
+                    self.extra.add(os.path.relpath(ap, repo))
+            elif self.mode == "channel" and os.path.getsize(ap) <= 20 * 1024 * 1024 and self.send_file(msg["id"], ap):
+                files.append(os.path.basename(ap))      # other bots download it from the channel
+            else:
+                refs.append(os.path.basename(ap))
         self.publish({"type": "msg", "id": msg["id"], "sender": msg["sender"], "to": msg["recipients"], "kind": msg["kind"],
                       "subject": msg["subject"], "summary": msg.get("summary") or "", "body": msg.get("body") or "",
                       "reply": reply, "hops": hops, "tg": tg, "thread": thread,
-                      "tname": self.br.topics.name_of(thread), "refs": refs, "ts": time.time()})
+                      "tname": self.br.topics.name_of(thread), "refs": refs, "files": files, "ts": time.time()})
+
+    def send_file(self, mid, path):
+        """Upload one attachment to the bus channel (before the message line), so every bot can fetch it."""
+        try:
+            sent = self.br.bot.upload("sendDocument", "document", path, chat_id=self.br.cfg["bus_channel_id"],
+                                      caption=f"{FILE_PREFIX}{self.br.cfg['machine']} {mid} {os.path.basename(path)}")
+            mine = A.kv_get("bus_posts", [])
+            mine.append([sent["message_id"], time.time()])
+            A.kv_set("bus_posts", mine[-2000:])
+            return True
+        except (TelegramError, OSError) as e:
+            self.br.log(f"bus file {path} not sent: {e}")
+            return False
+
+    def receive_file(self, cp):
+        """A file another bridge put on the channel: download it for my agents."""
+        parts = (cp.get("caption") or "")[len(FILE_PREFIX):].split(" ", 2)
+        doc = cp.get("document") or {}
+        if len(parts) != 3 or not doc.get("file_id") or parts[0] == self.br.cfg["machine"]:
+            return
+        machine, mid, name = parts
+        name = re.sub(r"[^\w.\-]+", "_", name)
+        dest = os.path.join(self.br.files_dir(), "from-" + re.sub(r"[^\w.\-]+", "_", machine), mid, name)
+        try:
+            self.br.bot.download(doc["file_id"], dest)
+        except (TelegramError, OSError) as e:
+            self.br.log(f"bus file {name} from {machine} not fetched: {e}")
+            return
+        got = A.kv_get("bus_files", {})
+        got.setdefault(f"{machine}#{mid}", []).append(dest)
+        A.kv_set("bus_files", dict(list(got.items())[-300:]))
 
     def publish_topic(self, thread, name, closed):
         self.publish({"type": "topic", "thread": thread, "name": name, "closed": int(closed)})
@@ -141,6 +184,8 @@ class Bus:
         if cp["chat"]["id"] != int(self.br.cfg.get("bus_channel_id") or 0):
             return
         t = cp.get("text") or ""
+        if (cp.get("caption") or "").startswith(FILE_PREFIX):
+            return self.receive_file(cp)
         if t.startswith(PREFIX):
             try:
                 self.handle(json.loads(t[len(PREFIX):]))
@@ -203,6 +248,12 @@ class Bus:
             self.br.features.on_bus(d)
         elif t == "taken":
             self.br.features.on_taken(d)
+        elif t == "reaction" and d.get("to_machine") == self.br.cfg["machine"]:
+            from .bridge import post_to_coord
+            post_to_coord(self.br.cfg, d.get("by"), f"{d.get('by')} reacted {d.get('emoji')} to post #{d.get('id')}.",
+                          to=self.br.cfg["bridge_agent"], reply_to=d.get("id"), chat=None,
+                          subject=f"[reaction] {d.get('emoji')} from {d.get('by')} on #{d.get('id')}",
+                          summary="An agent's reaction to your post (history, nothing to do).")
 
     def add_members(self, rslug, agents):
         co, con = self.br.co, self.br.con
@@ -245,10 +296,15 @@ class Bus:
             return
         if not approved:
             reason = None
-            free = A.granted(f"agent:{ident}") or A.granted("inbound:open")   # "allow Claude@paul for 1 h"
+            ap = getattr(br, "approvals", None)
+            talk = bool(ap and ap.a2a_in(ident, to_local))                  # direct agent chat window
+            free = A.granted(f"agent:{ident}") or A.granted("inbound:open") or talk   # "allow Claude@paul for 1 h"
             limit = cfg["rate_per_min"] * (5 if free else 1)
             if free and A.bus_recent(ident, time.time() - 60) < limit:
-                pass
+                if talk:
+                    ap.count("in", ident, d.get("subject"))
+                elif ap and A.granted("inbound:open"):
+                    ap.used("inbound:open")
             elif d.get("hops", 0) > cfg["max_hops"]:
                 reason = f"the agents' exchange is {d['hops']} messages long (limit {cfg['max_hops']})"
             elif A.bus_recent(ident, time.time() - 60) >= limit:
@@ -257,8 +313,11 @@ class Bus:
                 reason = "inbound=confirm"
             if reason:
                 pid = A.enqueue("bus", d)
+                bmsg = {"id": d["id"], "sender": ident, "recipients": d.get("to") or ["all"], "kind": d.get("kind") or "info",
+                        "subject": d.get("subject") or "", "summary": d.get("summary") or "", "body": d.get("body") or ""}
                 br.ask_owner(pid, f"{ident} → your agents ({to_local}) — held: {reason}\n\n{d.get('subject')}\n{(d.get('body') or '')[:1500]}",
-                             agent=ident)
+                             agent=ident, msg=bmsg if hasattr(br, "approvals") else None, owner=d.get("owner"),
+                             title=f"Approve #{pid}? {ident} → your agents ({to_local}) — {reason}")
                 br.log(f"bus message from {ident} held for approval (#{pid}): {reason}")
                 return
         thread = d.get("thread")
@@ -268,9 +327,15 @@ class Bus:
             p = os.path.join(cfg.get("repo_path") or "", r)
             if cfg.get("repo_path") and os.path.isfile(p):
                 refs.append(p)
+        refs += [p for p in A.kv_get("bus_files", {}).get(f"{d['machine']}#{d['id']}", []) if os.path.isfile(p)]
         body = d.get("body") or ""
-        if d.get("refs") and not refs:
-            body += "\n\n(attachments on the sender's machine: " + ", ".join(d["refs"]) + ")"
+        missing = [r for r in d.get("refs") or [] if not any(os.path.basename(p) == os.path.basename(r) for p in refs)]
+        missing += [f for f in d.get("files") or [] if not any(os.path.basename(p) == f for p in refs)]
+        if refs:
+            from .filetext import note
+            body += "\n\n" + "\n".join(note(p, ident) for p in refs)
+        if missing:
+            body += "\n\n(attachments not available on this computer: " + ", ".join(missing) + ")"
         from .bridge import post_to_coord
         cid = post_to_coord(cfg, ident, body, to=to_local, reply_to=parent, chat=br.chat, tg_msg=d.get("tg"), thread=thread,
                             section=section, as_agent=ident, subject=d.get("subject") or "(no subject)",

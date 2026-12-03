@@ -579,6 +579,24 @@ def cmd_send(a):
     print("sent")
 
 
+def cmd_react(a):
+    """AGENT: react to a message with an emoji (or a word: agree, wow, thinking, thanks, ...)."""
+    from . import reactions
+    e = reactions.resolve(a.emoji)
+    if not e:
+        sys.exit("aict: not a Telegram reaction. Use one of: " + " ".join(reactions.ALLOWED)
+                 + "\nor a word: " + ", ".join(sorted(reactions.WORDS)))
+    cfg = C.load()
+    args = ["post", "--to", cfg["bridge_agent"], "--kind", "info", "--subject", f"[react] {e}", "--summary",
+            f"{a.me} reacted {e}.", "--body", e, "--reply-to", str(a.id)]
+    if cfg.get("coord_room"):
+        args += ["--room", cfg["coord_room"]]
+    p = bridge.run_coord(cfg, args, check=False, agent=a.me)
+    if p.returncode != 0:
+        sys.exit((p.stderr or p.stdout).strip())
+    print(f"reacted {e} to #{a.id}")
+
+
 def cmd_web(a):
     """coord's live web view of this machine's board (LaTeX, threads, sections, search), on this computer only."""
     import webbrowser
@@ -763,6 +781,8 @@ def main(argv=None):
     s = sub.add_parser("bridge", help="run the relay (keep it running)")
     s.add_argument("--once", action="store_true", help="one pass, then exit (for tests)")
     s.set_defaults(fn=cmd_bridge)
+    s = sub.add_parser("react", help="AGENT: react to message ID with an emoji or a word (agree, wow, thinking, thanks …)")
+    s.add_argument("id", type=int); s.add_argument("emoji"); s.add_argument("--me", required=True); s.set_defaults(fn=cmd_react)
     s = sub.add_parser("send", help="post one line to the group"); s.add_argument("text", help="text, or - for stdin")
     s.set_defaults(fn=cmd_send)
     s = sub.add_parser("config", help="show settings; HUMAN: `aict config KEY VALUE` changes one")

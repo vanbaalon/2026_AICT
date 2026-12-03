@@ -76,8 +76,9 @@ class Updater:
         if u and not u.get("told") and u.get("to") == __version__:
             u["told"] = True
             A.kv_set("updated", u)
+            from .settings_menu import whats_new
             self._tell(f"⬆️ aict updated itself {u['from']} → {u['to']} ({u['sha'][:7]}, all CI checks passed) and "
-                       "restarted. To turn this off: aict config set auto_update false")
+                       "restarted. To turn this off: /settings → Updates.\n\n" + whats_new(u["to"], ref=u["sha"], get=self.get))
 
     def check(self, force=False):
         if not (force or self.enabled()):

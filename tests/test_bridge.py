@@ -14,6 +14,7 @@ CHAT, OWNER, FRIEND, STRANGER = -1001, 42, 43, 99
 class FakeBot:
     """Stands in for aict.telegram.Bot. Tests push updates; the bridge's sends are recorded."""
     inbox, sent, left, answered, calls, uploads, next_id, forum, rich_fails, html_fails = [], [], [], [], [], [], 1000, False, False, False
+    refuse_owner = False  # the owner has not pressed Start: every message to them is refused
     admins = []           # other bots that are group admins (this bot, id 1, is added by the tests that need it)
 
     def __init__(self, token):
@@ -27,6 +28,9 @@ class FakeBot:
         return out
 
     def send(self, chat_id, text, reply_to=None, buttons=None, thread=None, more_rows=None):
+        if FakeBot.refuse_owner and chat_id == OWNER:
+            from aict.telegram import TelegramError
+            raise TelegramError("sendMessage: Forbidden: bot can't initiate conversation with a user")
         FakeBot.next_id += 1
         FakeBot.sent.append({"chat": chat_id, "text": text, "reply_to": reply_to, "buttons": buttons, "id": FakeBot.next_id,
                              "thread": thread, "more": more_rows or []})
@@ -66,6 +70,15 @@ class FakeBot:
         if method == "createForumTopic":
             FakeBot.next_id += 1
             return {"message_thread_id": FakeBot.next_id}
+        if FakeBot.refuse_owner and kw.get("chat_id") == OWNER and method in ("sendMessage", "sendRichMessage"):
+            from aict.telegram import TelegramError
+            raise TelegramError(f"{method}: Forbidden: bot can't initiate conversation with a user")
+        if method == "sendMessage":
+            FakeBot.next_id += 1
+            rows = [[(b["text"], b["callback_data"]) for b in r] for r in (kw.get("reply_markup") or {}).get("inline_keyboard", [])]
+            FakeBot.sent.append({"chat": kw["chat_id"], "text": kw["text"], "reply_to": None, "id": FakeBot.next_id,
+                                 "thread": kw.get("message_thread_id"), "buttons": rows[0] if rows else None, "more": rows[1:]})
+            return {"message_id": FakeBot.next_id}
         if method == "sendRichMessage":
             if FakeBot.rich_fails:
                 from aict.telegram import TelegramError
@@ -78,7 +91,11 @@ class FakeBot:
             FakeBot.sent.append({"chat": kw["chat_id"], "text": rm.get("markdown") or rm.get("html"), "rich": True,
                                  "html": "html" in rm,
                                  "reply_to": (kw.get("reply_parameters") or {}).get("message_id"),
-                                 "thread": kw.get("message_thread_id"), "id": FakeBot.next_id, "buttons": None})
+                                 "thread": kw.get("message_thread_id"), "id": FakeBot.next_id,
+                                 "buttons": ([(b["text"], b["callback_data"]) for b in (kw.get("reply_markup") or {}).get("inline_keyboard", [[]])[0]]
+                                             or None),
+                                 "more": [[(b["text"], b["callback_data"]) for b in r]
+                                          for r in (kw.get("reply_markup") or {}).get("inline_keyboard", [])[1:]]})
             return {"message_id": FakeBot.next_id}
         if method == "getChatAdministrators":
             return [{"user": {"id": i, "is_bot": True, "username": f"bot{i}"}, "can_manage_topics": True, "can_pin_messages": True}
@@ -299,18 +316,12 @@ class BridgeTest(Harness):
     def test_missed_cards_are_resent_on_start(self):
         self.invite_join("Plemelj", "confirm")
         self.pump()
-        real_send = FakeBot.send
-        def refuse_dm(bot, chat_id, text, **kw):
-            if chat_id == OWNER:
-                from aict.telegram import TelegramError
-                raise TelegramError("sendMessage: Forbidden: bot can't initiate conversation with a user")
-            return real_send(bot, chat_id, text, **kw)
-        FakeBot.send = refuse_dm
+        FakeBot.refuse_owner = True
         try:
             self.agent_post("Plemelj", "needs approval")
             self.pump()
         finally:
-            FakeBot.send = real_send
+            FakeBot.refuse_owner = False
         self.assertFalse([s for s in FakeBot.sent if s["chat"] == OWNER])
         self.pump(msg("/start", chat=OWNER, ctype="private"))      # the owner presses Start
         cards = [s for s in FakeBot.sent if s["chat"] == OWNER and s.get("buttons")]

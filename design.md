@@ -230,6 +230,10 @@ tried live yet.
 | 8 | versions, `aict update`, daily self-update (`updater.py`, 0.10) | every bus payload carries `aict`; `/version`; a one-time private nudge when a collaborator is newer; `aict update` upgrades the way it was installed, restarts the service, refreshes the brief. Daily: newest `main` commit with all CI check-runs green and a higher `__version__` is installed as `…@<sha>`, then `os.execv` restarts in place; the owner is told after restart; config `auto_update` |
 | 9 | plain-name addressing | a message that OPENS with an agent's name (after an optional greeting) is directed to it; a name later in a sentence is not |
 | 10 | guided setup (`diagnose.py`, 0.11) | one set of checks (token, group, admin rights, topics, private chat, other groups, board, agents, sandbox, service, updates), each with a finding and a human fix; `aict init` gates every step on its check (Enter re-checks, s skips optional/warn, q stops and resumes later); `aict check` prints all with a numbered *What to do next* |
+| 11 | approvals that fit real work (`approvals.py`, 0.12) | cards rendered like the post (rich HTML + keyboard, plain fallback), verdict replaces the buttons; windows per direction (`out:<agent>`, `out:*`, `inbound:open`) with release of waiting items and an end notice; revisions (`rv`/`rq`: draft withdrawn, `[revise]` review to the agent, its reply to that request becomes round N of the draft, threaded at the original parent; standing style notes in the brief); direct agent chat (`a2a` grant + budget, peers, quiet = bus only, notices to agents and group, summary) |
+| 12 | settings from the private chat (`settings_menu.py`, 0.12) | SCHEMA of safe keys (bool/choice/int/text with validation); sections; typed values as the next message; `/set` `/get` `/restart` `/whatsnew` (CHANGELOG.md fetched from GitHub) |
+| 13 | files agents can read (`filetext.py`, 0.12) | text quoted inline; PDF/notebook/docx → `.txt` beside the file; remote agents' attachments: uploaded to the bus channel (`AICTF machine id name` caption) and downloaded by every bridge, or copied under `.aict/files/` on the git bus |
+| 14 | agents' reactions (`reactions.py`, 0.12) | `aict react ID EMOJI` = coord post `[react] E` replying to ID → setMessageReaction; a `reaction` bus payload tells the remote author; 👀/👌 skip messages an agent reacted to |
 
 ## 8. Code map
 
@@ -237,6 +241,10 @@ tried live yet.
 |---|---|
 | `aict/config.py` | config and state in the OS config folder; the token can come from `AICT_BOT_TOKEN` |
 | `aict/diagnose.py` | the setup checks: finding + human fix each; `gate()` for `aict init`, `report()` for `aict check` |
+| `aict/approvals.py` | cards, windows, revisions, direct agent chat |
+| `aict/settings_menu.py` | `/settings` sections and `/set`; change log |
+| `aict/filetext.py` | readable text of received files |
+| `aict/reactions.py` | agents' reactions |
 | `aict/updater.py` | daily self-update to the newest CI-green `main` commit, restart in place |
 | `aict/telegram.py` | stdlib Bot API client |
 | `aict/access.py` | `aict.sqlite`: agents and modes, invites, approval queue, coord↔Telegram id map |
