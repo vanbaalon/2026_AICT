@@ -35,6 +35,15 @@ QUICK_LABEL = {"short": "✂️ Shorter", "plain": "🗣 Plainer", "first": "�
 TALK_BUDGET = 60
 
 
+def _ts(created):
+    """A queue timestamp (UTC 'YYYY-MM-DD HH:MM:SS') as epoch seconds; unknown = now."""
+    import calendar
+    try:
+        return calendar.timegm(time.strptime(created, "%Y-%m-%d %H:%M:%S"))
+    except (TypeError, ValueError):
+        return time.time()
+
+
 def _until(t):
     return time.strftime("%H:%M", time.localtime(t))
 
@@ -88,13 +97,21 @@ class Approvals:
             A.kv_set("windows", w)
 
     def release_waiting(self, direction=None, pred=lambda it: True):
-        """Approve what already waits, once a window makes it free."""
-        n = 0
+        """Approve what already waits, once a window makes it free. Only RECENT items (release_hours, default 3):
+        an old draft still needs its own decision; the owner is told how many stay."""
+        n, old = 0, 0
+        horizon = time.time() - float(self.cfg.get("release_hours", 3)) * 3600
         for it in A.items():
             if (direction is None or it["direction"] == direction) and pred(it):
+                if _ts(it.get("created")) < horizon:
+                    old += 1
+                    continue
                 if A.decide(it["id"], "approved"):
                     n += 1
-                    self.mark_card(it.get("tg_msg"), "✅ sent (window opened)")
+                    self.mark_card(it.get("tg_msg"), "sent (window opened)")
+        if old:
+            self._dm(f"{old} older waiting item{'s' if old > 1 else ''} (over {self.cfg.get('release_hours', 3)} h) "
+                     "still need your decision: /pending shows them.")
         return n
 
     def open_out(self, secs, agent=None):
@@ -270,17 +287,24 @@ class Approvals:
         return md_to_html(text or "")
 
     def mark_card(self, tg_msg, verdict):
-        """Keep the card's content; replace its buttons by the decision."""
+        """Keep the card's content; take its buttons away and mark the decision with a reaction on the card
+        (👌 sent, 👎 dropped, ✍ revision asked). Only if the reaction is refused does a label stay in place of the
+        buttons (a label that answers a tap with the verdict, so it never seems broken)."""
         if not (tg_msg and self.br.owner):
             return
+        v = verdict.lower()
+        emoji = ("✍" if "revis" in v and "no revision" not in v else "👎" if any(w in v for w in ("drop", "ignor", "reject"))
+                 else "👀" if "no revision" in v else "👌")
         try:
-            self.br.bot.call("editMessageReplyMarkup", chat_id=self.br.owner, message_id=tg_msg,
-                             reply_markup={"inline_keyboard": [[{"text": verdict[:60], "callback_data": "nop"}]]})
+            self.br.bot.call("setMessageReaction", chat_id=self.br.owner, message_id=tg_msg,
+                             reaction=[{"type": "emoji", "emoji": emoji}])
+            markup = {"inline_keyboard": []}
         except TelegramError:
-            try:
-                self.br.bot.edit(self.br.owner, tg_msg, verdict)
-            except TelegramError:
-                pass
+            markup = {"inline_keyboard": [[{"text": verdict[:60], "callback_data": "nop"}]]}
+        try:
+            self.br.bot.call("editMessageReplyMarkup", chat_id=self.br.owner, message_id=tg_msg, reply_markup=markup)
+        except TelegramError:
+            pass
 
     def rows_out(self, pid, agent):
         return [[("✅ Send", f"ap:{pid}"), ("✏️ Revise", f"rv:{pid}"), ("❌ Drop", f"rj:{pid}")],
@@ -513,7 +537,7 @@ class Approvals:
         msg = cq.get("message") or {}
         kind, _, rest = data.partition(":")
         if kind == "nop":
-            return ""
+            return "Already decided; this line only shows what happened."
         if kind == "rv":
             return self.ask_revision(int(rest), msg.get("message_id"))
         if kind == "rq":

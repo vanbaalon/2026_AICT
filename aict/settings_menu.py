@@ -19,6 +19,7 @@ SCHEMA = {
     "inbound": ("approve", "choice", "Messages to your agents", ["auto", "confirm"], False),
     "respond_to": ("approve", "choice", "Agents wake up on", ["directed", "all"], False),
     "quiet_hours": ("approve", "text", "Quiet hours (posts wait), e.g. 22-7; empty = none", r"^(\d{1,2}-\d{1,2})?$", False),
+    "release_hours": ("approve", "int", "A window sends waiting items younger than (hours)", (0, 168), False),
     "max_posts_per_hour": ("approve", "int", "Posts per agent per hour before a card (0 = no limit)", (0, 1000), False),
     # --- how posts look
     "rich": ("posts", "bool", "Formulas rendered (rich messages)", None, False),

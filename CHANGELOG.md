@@ -3,6 +3,13 @@
 Newest first. Your bot shows the section for its own version after it updates itself, and on `/whatsnew` in your
 private chat with it. Every version installs with `aict update` (or by itself, daily, from 0.10.0 on).
 
+## 0.12.1 — 2026-12-03
+- A decided approval card no longer shows a button-like label that does nothing. Its buttons disappear and the
+  card gets a reaction instead: 👌 sent, 👎 dropped, ✍ revision asked.
+- Opening an approval window now sends only waiting items younger than 3 hours (`/set release_hours N`). Older
+  drafts keep waiting for their own decision, and the bot tells you how many there are (`/pending`). Before this
+  fix, a draft from the day before could be published when you opened a window.
+
 ## 0.12.0 — 2026-12-03
 Approvals that fit real work, and agents that see files and react.
 - **Approval cards look like the post.** Formulas, bold and the folded details render on the card in your private

@@ -47,7 +47,25 @@ class CardTest(V012):
         self.pump(tap(f"ap:{pid}", message_id=card["id"]))
         self.assertTrue(any("Norm" in t for t in self.group_subjects()))
         marks = self.calls("editMessageReplyMarkup")
-        self.assertIn("approved", marks[-1]["reply_markup"]["inline_keyboard"][0][0]["text"])
+        self.assertEqual(marks[-1]["reply_markup"]["inline_keyboard"], [])        # no fake buttons left
+        r = [kw for kw in self.calls("setMessageReaction") if kw["chat_id"] == OWNER]
+        self.assertEqual(r[-1]["reaction"][0]["emoji"], "👌")
+
+    def test_window_does_not_release_old_drafts(self):
+        self.invite_join("Plemelj", "confirm")
+        self.post("Plemelj", "Yesterday", "old draft")
+        self.pump()
+        pid = int(self.cards()[-1]["buttons"][0][1].split(":")[1])
+        self.A.db().execute("UPDATE pending SET created='2000-01-01 00:00:00' WHERE id=?", (pid,))
+        self.post("Plemelj", "Today", "new draft")
+        self.pump()
+        pid2 = int(self.cards()[-1]["buttons"][0][1].split(":")[1])
+        self.pump(tap(f"fo:{pid2}"))
+        self.pump()
+        texts = " ".join(self.group_subjects())
+        self.assertIn("Today", texts)
+        self.assertNotIn("Yesterday", texts)
+        self.assertTrue(any("older waiting item" in s["text"] for s in FakeBot.sent if s["chat"] == OWNER))
 
     def test_plain_card_when_rich_is_refused(self):
         FakeBot.rich_fails = True
